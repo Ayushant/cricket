@@ -98,7 +98,7 @@ export async function handleApi(req,res,url){
     audio=await openRouterSpeak(text,language);voiceProvider='openrouter';
    }else {audio=await geminiSpeak(text,language);voiceProvider='gemini';}
    if(authEnabled())await consumeQuota(req,'speak');
-   res.writeHead(200,{'Content-Type':'audio/wav','Content-Length':audio.length,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Voice-Provider':voiceProvider});res.end(audio);return true;
+   res.writeHead(200,{'Content-Type':voiceProvider==='openrouter'?'audio/mpeg':'audio/wav','Content-Length':audio.length,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Voice-Provider':voiceProvider});res.end(audio);return true;
   }
   if(url.pathname==='/api/coach'){
    const message=String(input.message||'').trim().slice(0,500);

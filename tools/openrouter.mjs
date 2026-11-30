@@ -1,7 +1,7 @@
 import {COACH_SYSTEM_PROMPT} from './coach-prompt.mjs';
-import {COACH_VOICE,coachVoiceStyle} from './coach-voice.mjs';
+import {openRouterVoice,coachVoiceStyle} from './coach-voice.mjs';
 
-export const OPENROUTER_MODELS=Object.freeze({coach:'google/gemini-3.5-flash-lite',transcribe:'google/gemini-3.5-transcribe',speak:'google/gemini-3.8-flash-tts'});
+export const OPENROUTER_MODELS=Object.freeze({coach:'google/gemini-3.5-flash-lite',transcribe:'google/gemini-3.5-transcribe',speak:'microsoft/mai-voice-2.1'});
 export const openRouterEnabled=()=>!!process.env.OPENROUTER_API_KEY;
 
 async function request(path,payload,timeout){
@@ -34,10 +34,10 @@ export async function openRouterTranscribe(encoded,mime){
 }
 
 export async function openRouterSpeak(text,language){
- const response=await request('audio/speech',{model:OPENROUTER_MODELS.speak,input:text,voice:COACH_VOICE,instructions:coachVoiceStyle(language),response_format:'wav'},30000);
+ const response=await request('audio/speech',{model:OPENROUTER_MODELS.speak,input:text,voice:openRouterVoice(language),instructions:coachVoiceStyle(language),response_format:'mp3'},45000);
  const length=Number(response.headers.get('content-length')||0);
  if(length>2_000_000)throw Error('Voice response too large');
  const audio=Buffer.from(await response.arrayBuffer());
- if(audio.length<44||audio.length>2_000_000||audio.toString('ascii',0,4)!=='RIFF'||audio.toString('ascii',8,12)!=='WAVE')throw Error('Invalid voice response');
+ if(audio.length<100||audio.length>2_000_000||!(audio.toString('ascii',0,3)==='ID3'||audio[0]===0xff&&(audio[1]&0xe0)===0xe0))throw Error('Invalid voice response');
  return audio;
 }
