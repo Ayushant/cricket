@@ -20,12 +20,21 @@ export async function openRouterCoach(context){
 }
 
 export async function openRouterHindiSpeech(text){
- const instruction='Convert the provided Roman Hinglish coaching reply into natural Devanagari script for Hindi text-to-speech. Preserve every sentence, question, number, and cricket instruction exactly; do not answer, explain, add, or omit advice. Spell cricket words phonetically: bat=बैट, yorker=यॉर्कर, crease=क्रीज़, ball=बॉल, full toss=फुल टॉस, pace=पेस. Output only Devanagari text and punctuation, with no Latin letters.';
+ const instruction='Convert the provided Roman Hinglish coaching reply into natural Devanagari script for Hindi text-to-speech. Preserve every sentence, question, number, and cricket instruction exactly; do not answer, explain, add, or omit advice. Spell cricket words phonetically: bat=बैट, yorker=यॉर्कर, crease=क्रीज़, ball=गेंद, balls=गेंदें, full toss=फुल टॉस, pace=पेस. In a practice count, chhe, che, six, 6 or ६ means छह. Write six deliveries as छह गेंद, never छे बॉल. Spell other drill numbers as spoken Hindi words. Output only Devanagari text and punctuation, with no Latin letters.';
  const response=await request('chat/completions',{model:'openai/gpt-4.1-mini',messages:[{role:'system',content:instruction},{role:'user',content:JSON.stringify({text})}],max_tokens:350,temperature:0},12000);
  const result=await response.json();
  const spoken=String(result.choices?.[0]?.message?.content||'').trim();
  if(!spoken||/[A-Za-z]/.test(spoken)||!/[\u0900-\u097f]/.test(spoken))throw Error('Hindi speech conversion failed');
- return spoken;
+ return normalizeHindiSpeech(spoken);
+}
+
+
+// Keep drill counts and cricket nouns unambiguous for the Hindi voice.
+export function normalizeHindiSpeech(text) {
+ return text
+  .replace(/(^|[^\p{L}\p{N}])(6|६|छे|छः|छह)(?=\s|[।,.!?]|$)/gu, '$1छह')
+  .replace(/बॉल्स|बाल्स|बॉल/gu, 'गेंद')
+  .replace(/छह\s+गेंदें/gu, 'छह गेंद');
 }
 
 export async function openRouterTranscribe(encoded,mime){
@@ -44,7 +53,9 @@ export async function openRouterTranscribe(encoded,mime){
 
 export async function openRouterSpeak(text,language){
  const hindi = language === 'hi';
- const input = hindi && !/[\u0900-\u097f]/.test(text) ? await openRouterHindiSpeech(text) : text;
+ const input = hindi
+  ? normalizeHindiSpeech(/[\u0900-\u097f]/.test(text) ? text : await openRouterHindiSpeech(text))
+  : text;
  const delivery = hindi
   ? {speed:1}
   : {speed:1.1, instructions:coachVoiceStyle(language)};

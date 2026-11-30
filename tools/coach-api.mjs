@@ -42,16 +42,6 @@ function safetyReply(context){
  if(/\b(concussion|head injury|head hit|hit (?:my|the) head|severe pain|fracture|bleeding|behosh|chakkar|sar pe lagi|bahut dard)\b/i.test(context.message)){const text=context.language==='hi'?'Abhi practice rok do. Parent ya coach ko batao aur doctor se check karvao. Kya tum safe jagah par ho?':'Stop practice now. Tell a parent or coach and get medical help. Are you somewhere safe?';return {text,speechText:text};}
  return null;
 }
-function withLeatherSafety(reply,context){
- if(context.age!=='kid'||context.ball!=='leather')return reply;
- const hasSupervision=/\b(adult|coach|parent|bade)\b/i.test(reply.text);
- const hasProtection=/\b(gear|protective|protection|helmet|pads|gloves)\b/i.test(reply.text);
- if(hasSupervision&&hasProtection)return reply;
- const note=context.language==='hi'?'Leather ball ke liye adult coach aur protective gear zaroor rakho.':'For leather-ball practice, have an adult coach and proper protective gear.';
- const text=`${note} ${reply.text}`.trim();
- const spokenNote=context.language==='hi'&&reply.speechText!==reply.text?'लेदर बॉल के लिए बड़े कोच और प्रोटेक्टिव गियर साथ रखो।':note;
- return {text,speechText:`${spokenNote} ${reply.speechText}`.trim()};
-}
 function repeatedCoachReply(reply,context){
  const normalize=value=>String(value||'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
  const earlier=[context.previousReply,...context.conversation.map(turn=>turn.coach)].filter(Boolean);
@@ -140,7 +130,7 @@ export async function handleApi(req,res,url){
    }
    if(repeatedCoachReply(reply,context))throw Object.assign(Error('Coach repeated an earlier reply. Please try again.'),{status:503});
    if(!reply.text)throw Error('AI returned no coaching text');
-   const safeReply=withLeatherSafety(reply,context);
+   const safeReply={...reply};
    if(context.language==='hi'&&openRouterEnabled())safeReply.speechText=await openRouterHindiSpeech(safeReply.text);
    const quota=authEnabled()?await consumeQuota(req,'coach'):null;
    json(res,200,{...safeReply,source:generated.provider,...(quota?{remainingToday:quota.remaining,dailyLimit:quota.limit}: {})});return true;

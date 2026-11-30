@@ -26,7 +26,7 @@ test('urgent injury advice is handled before an AI request',async t=>{
  assert.equal(calls,0);
 });
 
-test('child asking about yorker pace gets a specific answer with leather-ball safety',async t=>{
+test('routine yorker coaching answers the question without an automatic equipment warning',async t=>{
  const oldKey=process.env.OPENROUTER_API_KEY,oldFetch=globalThis.fetch;
  t.after(()=>{globalThis.fetch=oldFetch;if(oldKey===undefined)delete process.env.OPENROUTER_API_KEY;else process.env.OPENROUTER_API_KEY=oldKey;});
  process.env.OPENROUTER_API_KEY='test-server-secret';
@@ -38,7 +38,7 @@ test('child asking about yorker pace gets a specific answer with leather-ball sa
  const reply=JSON.parse(res.payload);
  assert.equal(res.status,200);assert.equal(calls,2);
  assert.equal(JSON.parse(sent.messages[1].content).message.includes('yorker'),true);
- assert.match(reply.text,/adult coach.*protective gear/);
+ assert.doesNotMatch(reply.text,/adult coach|protective gear|helmet/i);
  assert.match(reply.text,/towel target.*pace/);
  assert.doesNotMatch(reply.text,/Abhi tum kis skill/);
  assert.match(reply.speechText,/यॉर्कर/);

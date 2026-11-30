@@ -85,7 +85,7 @@ function coach(){let a=data.active;if(!a)return `${heading('LIVE COACHING','Pick
  const reply=replyParts(a.replyText||a.aiText||l[ln]),done=a.completedSteps||[];
  const safetyAlreadySaid=/\b(leather.ball|leather ball)\b/i.test(reply.cue)&&/\b(adult|coach|bade)\b/i.test(reply.cue)&&/\b(gear|protective|protection|helmet|pads|gloves)\b/i.test(reply.cue);
  const repeatedFocus=(a.usedKeys||[]).filter(used=>used===key).length>1;
- const cue=safetyAlreadySaid||repeatedFocus?'':playerCue(profile(),key);
+ const cue=a.aiText||safetyAlreadySaid||repeatedFocus?'':playerCue(profile(),key);
  const lastPlayerMessage=a.conversation?.at(-1)?.player;
  const voiceNotice=voiceQuotaExhausted()?`<p class="notice" role="status">AI voice is used up for today. Coach Dev’s reply stays on screen.</p>`:voiceProblem?`<p class="notice" id="voice-problem" role="status">${safe(voiceProblem)}</p>`:'';
  return `<div class="coach-layout"><div class="stage"><div class="stage-head">${button(icon('back'),'exit',{style:'btn icon',attrs:'aria-label="Back to clubhouse"'})}<div class="session-progress" aria-label="Session progress ${a.turn} of 5">${[1,2,3,4,5].map(i=>`<i class="${i<=a.turn?'filled':''}"></i>`).join('')}</div><span class="credits">${authConfigured()?`${aiRemaining??'50'} / 50 AI today`:`${liveCredits()} replies`}</span>${button(icon(data.muted?'mute':'sound'),'mute',{style:'btn icon',attrs:`aria-label="${data.muted?'Unmute':'Mute'} coach" aria-pressed="${data.muted}"`})}</div>
