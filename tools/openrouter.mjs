@@ -13,28 +13,30 @@ async function request(path,payload,timeout){
  return response;
 }
 
-export async function openRouterCoach(context){
- const response=await request('chat/completions',{model:OPENROUTER_MODELS.coach,messages:[{role:'system',content:COACH_SYSTEM_PROMPT},{role:'user',content:JSON.stringify(context)}],max_tokens:700,temperature:0.55,response_format:{type:'json_object'}},20000);
+export async function openRouterCoach(context, repairing = false){
+ const response=await request('chat/completions',{model:OPENROUTER_MODELS.coach,messages:[{role:'system',content:COACH_SYSTEM_PROMPT},{role:'user',content:JSON.stringify(context)}],max_tokens:700,temperature:0.55,response_format:{
+  type:'json_schema',
+  json_schema:{name:'cricket_coach',strict:true,schema:{
+   type:'object',additionalProperties:false,required:['displayText','actionCard'],
+   properties:{
+    displayText:{type:'string',pattern:'^(?:[^ ]+ ){24,}[^ ]+\\?$'},
+    actionCard:{anyOf:[{type:'null'},{type:'object',additionalProperties:false,required:['title','steps'],
+     properties:{title:{type:'string',maxLength:80},steps:{type:'array',minItems:3,maxItems:3,
+      items:{type:'string',pattern:'^(?:\\S+\\s+){0,11}\\S+$'}}}}]}
+   }
+  }}
+ }},20000);
  const result=await response.json();
- return {text:String(result.choices?.[0]?.message?.content||'').trim(),usage:result.usage};
-}
-
-export async function openRouterHindiSpeech(text){
- const instruction='Convert the provided Roman Hinglish coaching reply into natural Devanagari script for Hindi text-to-speech. Preserve every sentence, question, number, and cricket instruction exactly; do not answer, explain, add, or omit advice. Spell cricket words phonetically: bat=बैट, yorker=यॉर्कर, crease=क्रीज़, ball=गेंद, balls=गेंदें, full toss=फुल टॉस, pace=पेस. In a practice count, chhe, che, six, 6 or ६ means छह. Write six deliveries as छह गेंद, never छे बॉल. Spell other drill numbers as spoken Hindi words. Output only Devanagari text and punctuation, with no Latin letters.';
- const response=await request('chat/completions',{model:'openai/gpt-4.1-mini',messages:[{role:'system',content:instruction},{role:'user',content:JSON.stringify({text})}],max_tokens:350,temperature:0},12000);
- const result=await response.json();
- const spoken=String(result.choices?.[0]?.message?.content||'').trim();
- if(!spoken||/[A-Za-z]/.test(spoken)||!/[\u0900-\u097f]/.test(spoken))throw Error('Hindi speech conversion failed');
- return normalizeHindiSpeech(spoken);
-}
-
-
-// Keep drill counts and cricket nouns unambiguous for the Hindi voice.
-export function normalizeHindiSpeech(text) {
- return text
-  .replace(/(^|[^\p{L}\p{N}])(6|६|छे|छः|छह)(?=\s|[।,.!?]|$)/gu, '$1छह')
-  .replace(/बॉल्स|बाल्स|बॉल/gu, 'गेंद')
-  .replace(/छह\s+गेंदें/gu, 'छह गेंद');
+ const text = String(result.choices?.[0]?.message?.content||'').trim();
+ let parsed;
+ try { parsed = JSON.parse(text); } catch { throw Error('Coach returned an incomplete reply'); }
+ const tooLong = String(parsed.displayText||'').trim().split(/\s+/).length > 40;
+ const wrongScript = /[\u0900-\u097f]/.test(parsed.displayText||'');
+ if (tooLong || wrongScript) {
+  if (repairing) throw Error('Coach reply did not meet the requested format');
+  return openRouterCoach({...context,formatRepair:parsed.displayText}, true);
+ }
+ return {text,usage:result.usage};
 }
 
 export async function openRouterTranscribe(encoded,mime){
@@ -53,11 +55,9 @@ export async function openRouterTranscribe(encoded,mime){
 
 export async function openRouterSpeak(text,language){
  const hindi = language === 'hi';
- const input = hindi
-  ? normalizeHindiSpeech(/[\u0900-\u097f]/.test(text) ? text : await openRouterHindiSpeech(text))
-  : text;
+ const input = text;
  const delivery = hindi
-  ? {speed:1}
+  ? {speed:1,provider:{options:{elevenlabs:{language_code:'hi',voice_settings:{stability:0.5,similarity_boost:0.75}}}}}
   : {speed:1.1, instructions:coachVoiceStyle(language)};
  const response = await request('audio/speech', {
   model:hindi ? OPENROUTER_MODELS.hindiSpeak : OPENROUTER_MODELS.speak, input, voice:openRouterVoice(language), response_format:'mp3', ...delivery

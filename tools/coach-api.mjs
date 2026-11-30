@@ -1,7 +1,7 @@
 import {COACH_SYSTEM_PROMPT} from './coach-prompt.mjs';
 import {COACH_VOICE,coachVoiceStyle} from './coach-voice.mjs';
 import {authEnabled,authRequired,checkQuota,consumeQuota,quotaStatus} from './ai-quota.mjs';
-import {openRouterEnabled,openRouterCoach,openRouterHindiSpeech,openRouterTranscribe,openRouterSpeak} from './openrouter.mjs';
+import {openRouterEnabled,openRouterCoach,openRouterTranscribe,openRouterSpeak} from './openrouter.mjs';
 
 const openaiKey=()=>process.env.OPENAI_API_KEY;
 const geminiKey=()=>process.env.GEMINI_API_KEY;
@@ -35,8 +35,13 @@ export function coachReply(raw,language='en'){
   return sentences.filter((sentence,index)=>index===lastQuestion||!sentence.includes('?')).join(' ').slice(0,600);
  };
  const text=clean(result.displayText||result.text||raw);
- const spoken=language==='hi'?(clean(/[\u0900-\u097f]/.test(result.speechText||'')?result.speechText:text).replace(/\bfull toss\b/gi,'फुल टॉस').replace(/\byorker\b/gi,'यॉर्कर').replace(/\bcrease\b/gi,'क्रीज़').replace(/\bbat\b/gi,'बैट').replace(/\bball\b/gi,'बॉल')):text;
- return {text,speechText:spoken};
+
+ const card = result.actionCard;
+ const validCard = card && typeof card.title === 'string' && card.title.trim()
+  && Array.isArray(card.steps) && card.steps.length === 3
+  && card.steps.every(step => typeof step === 'string' && step.trim()
+   && step.trim().split(/\s+/).length <= 12 && !/[\u0900-\u097f]/.test(step));
+ return {text, speechText:text, ...(validCard ? {actionCard:{title:card.title.slice(0,80),steps:card.steps.map(step=>step.trim())}} : {})};
 }
 function safetyReply(context){
  if(/\b(concussion|head injury|head hit|hit (?:my|the) head|severe pain|fracture|bleeding|behosh|chakkar|sar pe lagi|bahut dard)\b/i.test(context.message)){const text=context.language==='hi'?'Abhi practice rok do. Parent ya coach ko batao aur doctor se check karvao. Kya tum safe jagah par ho?':'Stop practice now. Tell a parent or coach and get medical help. Are you somewhere safe?';return {text,speechText:text};}
@@ -106,7 +111,7 @@ export async function handleApi(req,res,url){
    const p=input.profile||{};
    const conversation=(Array.isArray(input.conversation)?input.conversation:[]).slice(-4).map(turn=>({player:String(turn?.player||'').slice(0,250),coach:String(turn?.coach||'').slice(0,600)})).filter(turn=>turn.player&&turn.coach);
    const statedBall=/\b(leather|season[ -]?ball|red[ -]?ball)\b/i.test(message)?'leather':/\b(tennis|soft[ -]?ball|tape[ -]?ball)\b/i.test(message)?'tennis':null;
-   const context={message,language:p.lang==='hi'?'hi':'en',age:['kid','youth','adult'].includes(p.age)?p.age:'adult',skill:['beginner','intermediate','advanced'].includes(p.skill)?p.skill:'beginner',ball:statedBall||(['tennis','leather','both'].includes(p.ball)?p.ball:'both'),mode:['fix','plan','match'].includes(input.mode)?input.mode:'fix',previousFocus:String(input.previousFocus||'').slice(0,60),previousReply:String(input.previousReply||'').slice(0,600),conversation,coachingGuide:coachingGuide(message)};
+   const context={message,language:p.lang==='hi'?'hi':'en',age:['kid','youth','adult'].includes(p.age)?p.age:'adult',skill:['beginner','intermediate','advanced'].includes(p.skill)?p.skill:'beginner',ball:statedBall||(['tennis','leather','both'].includes(p.ball)?p.ball:'both'),mode:['fix','plan','match'].includes(input.mode)?input.mode:'fix',previousFocus:String(input.previousFocus||'').slice(0,60),previousReply:String(input.previousReply||'').slice(0,600),conversation,firstName:String(p.name||p.full_name||'').trim().split(/\s+/)[0].slice(0,24),gender:['male','female','other'].includes(p.gender)?p.gender:'other',activeDrill:String(input.activeDrill||'').slice(0,200),turnsCount:conversation.length+1,coachingGuide:coachingGuide(message)};
    const previousQuestions=[context.previousReply,...conversation.map(turn=>turn.coach)].filter(Boolean).map(text=>text.match(/[^.!?]*\?\s*$/)?.[0]?.trim()).filter(Boolean);
    context.askedQuestions=[...new Set(previousQuestions)];
    const safety=safetyReply(context);
@@ -131,7 +136,6 @@ export async function handleApi(req,res,url){
    if(repeatedCoachReply(reply,context))throw Object.assign(Error('Coach repeated an earlier reply. Please try again.'),{status:503});
    if(!reply.text)throw Error('AI returned no coaching text');
    const safeReply={...reply};
-   if(context.language==='hi'&&openRouterEnabled())safeReply.speechText=await openRouterHindiSpeech(safeReply.text);
    const quota=authEnabled()?await consumeQuota(req,'coach'):null;
    json(res,200,{...safeReply,source:generated.provider,...(quota?{remainingToday:quota.remaining,dailyLimit:quota.limit}: {})});return true;
   }

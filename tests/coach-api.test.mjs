@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {coachReply,handleApi} from '../tools/coach-api.mjs';
 
-test('Hinglish reply keeps Roman display text and pronunciation-ready Hindi speech',()=>{
+test('Hinglish reply uses identical Roman words for display and speech',()=>{
  const reply=coachReply('{"displayText":"Bat se yorker khelo. Target kahan rakha?","speechText":"बैट से यॉर्कर खेलो। टारगेट कहाँ रखा?"}','hi');
  assert.equal(reply.text,'Bat se yorker khelo. Target kahan rakha?');
- assert.equal(reply.speechText,'बैट से यॉर्कर खेलो। टारगेट कहाँ रखा?');
- assert.equal(coachReply('{"displayText":"Bat ko seedha rakho.","speechText":"bat को सीधा रखो।"}','hi').speechText,'बैट को सीधा रखो।');
+ assert.equal(reply.speechText,reply.text);
+ assert.equal(coachReply('{"displayText":"Bat ko seedha rakho.","speechText":"bat को सीधा रखो।"}','hi').speechText,'Bat ko seedha rakho.');
  assert.equal(coachReply('Try a steady run-up. Where did it land?','en').speechText,'Try a steady run-up. Where did it land?');
  assert.equal(coachReply('Towel try kiya? Release point aage lao. Ball ab kahan girti hai?','hi').text,'Release point aage lao. Ball ab kahan girti hai?');
 });
@@ -36,12 +36,12 @@ test('routine yorker coaching answers the question without an automatic equipmen
  const res={status:0,payload:'',writeHead(status){this.status=status;},end(value){this.payload=value;}};
  await handleApi(req,res,new URL('http://localhost/api/coach'));
  const reply=JSON.parse(res.payload);
- assert.equal(res.status,200);assert.equal(calls,2);
+ assert.equal(res.status,200);assert.equal(calls,1);
  assert.equal(JSON.parse(sent.messages[1].content).message.includes('yorker'),true);
  assert.doesNotMatch(reply.text,/adult coach|protective gear|helmet/i);
  assert.match(reply.text,/towel target.*pace/);
  assert.doesNotMatch(reply.text,/Abhi tum kis skill/);
- assert.match(reply.speechText,/यॉर्कर/);
+ assert.equal(reply.speechText,reply.text);
 });
 
 test('coach receives recent player words and replies as conversation context',async t=>{
@@ -110,7 +110,7 @@ test('coach uses Gemini as a second model when OpenRouter repeats twice',async t
  const req={method:'POST',headers:{},async *[Symbol.asyncIterator](){yield Buffer.from(JSON.stringify({message:'Yorker short padti hai',profile:{lang:'hi',ball:'tennis'},previousReply:'Towel ko target banao. Agli chhe ball mein kitni towel par lagi?'}));}};
  const res={status:0,payload:'',writeHead(status){this.status=status;},end(value){this.payload=value;}};
  await handleApi(req,res,new URL('http://localhost/api/coach'));
- assert.equal(res.status,200);assert.deepEqual(calls.map(url=>new URL(url).hostname),['openrouter.ai','openrouter.ai','generativelanguage.googleapis.com','openrouter.ai']);
+ assert.equal(res.status,200);assert.deepEqual(calls.map(url=>new URL(url).hostname),['openrouter.ai','openrouter.ai','generativelanguage.googleapis.com']);
  assert.equal(JSON.parse(res.payload).source,'gemini');
  assert.match(JSON.parse(res.payload).text,/Release point/);
 });
@@ -127,4 +127,13 @@ test('speech keeps the same provider when OpenRouter cannot fund TTS',async t=>{
  assert.equal(res.status,503);
  assert.deepEqual(calls.map(url=>new URL(url).hostname),['openrouter.ai']);
  assert.match(JSON.parse(res.payload).error,/AI service unavailable/);
+});
+
+test('action cards keep three short steps outside the spoken reply',()=>{
+ const displayText='Rohan, aaj timing par kaam karte hain. Gend aane se pehle bat taiyaar rakho, phir dheere phenki gayi gend par seedha shot khelo. Gend bat ke beech lagi ya kinaare par?';
+ const actionCard={title:'Timing practice',steps:['Pehle bat taiyaar rakho','Dost se halki gend phenkne ko kaho','Bat ke beech lagi gend gino']};
+ const reply=coachReply(JSON.stringify({displayText,actionCard}),'hi');
+ assert.equal(reply.speechText,displayText);
+ assert.deepEqual(reply.actionCard,actionCard);
+ assert.equal(coachReply(JSON.stringify({displayText,actionCard:{...actionCard,steps:['Only one']}}),'hi').actionCard,undefined);
 });

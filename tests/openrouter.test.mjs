@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {OPENROUTER_MODELS,openRouterCoach,normalizeHindiSpeech,openRouterHindiSpeech,openRouterTranscribe,openRouterSpeak} from '../tools/openrouter.mjs';
+import {OPENROUTER_MODELS,openRouterCoach,openRouterTranscribe,openRouterSpeak} from '../tools/openrouter.mjs';
 
 test('OpenRouter routes coaching, transcription and speech with a server-only key',async t=>{
  const oldKey=process.env.OPENROUTER_API_KEY,oldFetch=globalThis.fetch;
@@ -16,7 +16,7 @@ test('OpenRouter routes coaching, transcription and speech with a server-only ke
  };
  const coach=await openRouterCoach({message:'My yorker is short',language:'hi'});
  const transcript=await openRouterTranscribe('UklGRg==','audio/wav');
- const audio=await openRouterSpeak('छह गेंद डालो।','hi');
+ const audio=await openRouterSpeak('Chhe gend daalo.','hi');
  assert.match(coach.text,/head steady/);
  assert.equal(transcript.text,'Meri yorker short pad rahi hai');
  assert.equal(audio[0],0xff);
@@ -26,19 +26,10 @@ test('OpenRouter routes coaching, transcription and speech with a server-only ke
  assert.equal(requests[2].body.response_format,'mp3');
  assert.equal(requests[2].body.voice,'liam');
  assert.equal(requests[2].body.speed,1);
- assert.equal(requests[0].body.response_format.type,'json_object');
+ assert.equal(requests[2].body.input,'Chhe gend daalo.');
+ assert.equal(requests[0].body.response_format.type,'json_schema');
+ assert.equal(requests[2].body.provider.options.elevenlabs.language_code,'hi');
  assert.ok(!JSON.stringify(requests.map(req=>req.body)).includes('test-server-secret'));
-});
-
-test('Hindi speech conversion preserves the cricket words without Latin script',async t=>{
- const oldKey=process.env.OPENROUTER_API_KEY,oldFetch=globalThis.fetch;
- t.after(()=>{globalThis.fetch=oldFetch;if(oldKey===undefined)delete process.env.OPENROUTER_API_KEY;else process.env.OPENROUTER_API_KEY=oldKey;});
- process.env.OPENROUTER_API_KEY='test-server-secret';
- let sent;
- globalThis.fetch=async(_url,options)=>{sent=JSON.parse(options.body);return new Response(JSON.stringify({choices:[{message:{content:'बैट को सीधा रखो। अगली यॉर्कर कहाँ गिरी?'}}]}));};
- assert.equal(await openRouterHindiSpeech('Bat ko seedha rakho. Agli yorker kahan giri?'),'बैट को सीधा रखो। अगली यॉर्कर कहाँ गिरी?');
- assert.equal(sent.model,'openai/gpt-4.1-mini');
- assert.match(sent.messages[1].content,/Bat ko seedha rakho/);
 });
 
 test('Devanagari transcription is normalized to readable Roman Hinglish',async t=>{
@@ -50,9 +41,4 @@ test('Devanagari transcription is normalized to readable Roman Hinglish',async t
  const result=await openRouterTranscribe('UklGRg==','audio/wav');
  assert.equal(result.text,'Meri yorker short pad rahi hai.');
  assert.equal(calls,2);
-});
-
-test('Hindi drill counts use six deliveries with clear pronunciation',()=>{
- assert.equal(normalizeHindiSpeech('६ बॉल डालो। छे बॉल्स और 6 गेंदें।'),'छह गेंद डालो। छह गेंद और छह गेंद।');
- assert.equal(normalizeHindiSpeech('16 गेंद और ६० रन।'),'16 गेंद और ६० रन।');
 });
