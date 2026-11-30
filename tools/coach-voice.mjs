@@ -1,6 +1,6 @@
 // Keep the voice and direction consistent across both TTS providers.
 export const COACH_VOICE='Puck';
-export const openRouterVoice=language=>language==='hi'?'hi-IN-Grant:MAI-Voice-2.1':'en-IN-Dhruv:MAI-Voice-2.1';
+export const openRouterVoice=language=>language==='hi'?'liam':'en-IN-Dhruv:MAI-Voice-2.1';
 
 export function coachVoiceStyle(language){
  const locale=language==='hi'?'natural conversational Hinglish':'natural conversational Indian English';

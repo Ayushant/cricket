@@ -1,7 +1,7 @@
 import {COACH_SYSTEM_PROMPT} from './coach-prompt.mjs';
 import {openRouterVoice,coachVoiceStyle} from './coach-voice.mjs';
 
-export const OPENROUTER_MODELS=Object.freeze({coach:'openai/gpt-4.1',transcribe:'google/gemini-3.5-transcribe',speak:'microsoft/mai-voice-2.1'});
+export const OPENROUTER_MODELS=Object.freeze({coach:'openai/gpt-4.1',transcribe:'google/gemini-3.5-transcribe',speak:'microsoft/mai-voice-2.1',hindiSpeak:'elevenlabs/eleven-v3-conversational'});
 export const openRouterEnabled=()=>!!process.env.OPENROUTER_API_KEY;
 
 async function request(path,payload,timeout){
@@ -43,7 +43,14 @@ export async function openRouterTranscribe(encoded,mime){
 }
 
 export async function openRouterSpeak(text,language){
- const response=await request('audio/speech',{model:OPENROUTER_MODELS.speak,input:text,voice:openRouterVoice(language),instructions:coachVoiceStyle(language),response_format:'mp3',speed:1.1},45000);
+ const hindi = language === 'hi';
+ const input = hindi && !/[\u0900-\u097f]/.test(text) ? await openRouterHindiSpeech(text) : text;
+ const delivery = hindi
+  ? {speed:1}
+  : {speed:1.1, instructions:coachVoiceStyle(language)};
+ const response = await request('audio/speech', {
+  model:hindi ? OPENROUTER_MODELS.hindiSpeak : OPENROUTER_MODELS.speak, input, voice:openRouterVoice(language), response_format:'mp3', ...delivery
+ }, 45000);
  const length=Number(response.headers.get('content-length')||0);
  if(length>2_000_000)throw Error('Voice response too large');
  const audio=Buffer.from(await response.arrayBuffer());
