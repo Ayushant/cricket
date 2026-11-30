@@ -12,7 +12,7 @@ const button=(label,action,{style='btn',value='',end='',start='',disabled=false,
 const modes=[['fix','Fix a problem','One change you can feel','target'],['plan','Make a practice plan','Get a focused nets routine','chart'],['match','Pre-match prep','Walk in with a game plan','bolt']];
 let data=model.restore(localStorage), screen=data.trial&&data.profile?'home':data.entered?(data.profile?'trial':'setup'):'welcome';
 let installEvent=null, audio=null, audioContext=null, audioSource=null, recognition=null, recorder=null, recordStream=null, recordTimer=null, stopped=false, dialog=null, profileEdit=false, voiceToken=0, checkoutPending=false, audioState='idle', memoInput='', toastTimer, aiEnabled=false, voiceEnabled=false;
-let aiRemaining=null;
+let aiRemaining=null,aiVoiceRemaining=null,voiceResetAt=null;
 const speechCache=new Map();
 fetch('/api/config').then(r=>r.ok?r.json():null).then(async c=>{
  aiEnabled=!!c?.aiEnabled;voiceEnabled=!!c?.voiceEnabled;
@@ -25,7 +25,7 @@ fetch('/api/config').then(r=>r.ok?r.json():null).then(async c=>{
 }).catch(()=>{});
 async function loadQuota(){
  if(!signedIn())return;
- try{const response=await fetch('/api/quota',{headers:await apiHeaders()});if(response.ok){const quota=await response.json();aiRemaining=quota.coach.remaining;render();}}
+ try{const response=await fetch('/api/quota',{headers:await apiHeaders()});if(response.ok){const quota=await response.json();aiRemaining=quota.coach.remaining;aiVoiceRemaining=quota.speak?.remaining??null;voiceResetAt=quota.resetAt||null;render();}}
  catch{}
 }
 const loc=()=>data.profile?.lang==='hi'?'hi':'en';
@@ -33,6 +33,11 @@ const profile=()=>data.profile||{};
 const first=()=>safe(profile().name?.split(/\s+/)[0]||'Player');
 const fmt=(at)=>at?new Intl.DateTimeFormat('en-IN',{day:'numeric',month:'short'}).format(at):'No active pack';
 const liveCredits=()=>authConfigured()?aiRemaining??50:model.left(data);
+function voiceQuotaExhausted(){
+ if(aiVoiceRemaining!==0)return false;
+ if(voiceResetAt&&Date.now()>=Date.parse(voiceResetAt)){aiVoiceRemaining=null;voiceResetAt=null;return false;}
+ return true;
+}
 const titleOf=(key)=>lessons[key]?.[loc()==='hi'?'hiTitle':'title']||'Coaching session';
 const parts=(key)=>lessons[key]?.[loc()==='hi'?'hiSteps':'steps']||[];
 const status=(t)=>{const el=$('#toast');el.textContent=t;clearTimeout(toastTimer);toastTimer=setTimeout(()=>{el.textContent=''},3800)};
@@ -81,9 +86,10 @@ function coach(){let a=data.active;if(!a)return `${heading('LIVE COACHING','Pick
  const safetyAlreadySaid=/\b(leather.ball|leather ball)\b/i.test(reply.cue)&&/\b(adult|coach|bade)\b/i.test(reply.cue)&&/\b(gear|protective|protection|helmet|pads|gloves)\b/i.test(reply.cue);
  const cue=safetyAlreadySaid?'':playerCue(profile(),key);
  const lastPlayerMessage=a.conversation?.at(-1)?.player;
+ const voiceNotice=voiceQuotaExhausted()?`<p class="notice" role="status">AI voice is used up for today. Coach Dev’s reply stays on screen; your device voice can read it aloud.</p>`:'';
  return `<div class="coach-layout"><div class="stage"><div class="stage-head">${button(icon('back'),'exit',{style:'btn icon',attrs:'aria-label="Back to clubhouse"'})}<div class="session-progress" aria-label="Session progress ${a.turn} of 5">${[1,2,3,4,5].map(i=>`<i class="${i<=a.turn?'filled':''}"></i>`).join('')}</div><span class="credits">${authConfigured()?`${aiRemaining??'50'} / 50 AI today`:`${liveCredits()} replies`}</span>${button(icon(data.muted?'mute':'sound'),'mute',{style:'btn icon',attrs:`aria-label="${data.muted?'Unmute':'Mute'} coach" aria-pressed="${data.muted}"`})}</div>
  <div class="stage-art"><div class="stage-rings"></div><span class="stage-index">NETS / ${String(a.turn+1).padStart(2,'0')}</span><svg class="stage-coach" viewBox="0 0 400 330" role="img" aria-label="Coach Dev"><image href="./coach.svg" width="400" height="330"></image><path class="coach-mouth" d="M185 178q15-4 31 0-6 11-16 12-10-1-15-12Z" fill="#251c18"></path></svg><span class="live-state" id="phase" data-phase="${audioState}"><i></i><span>${audioState==='speaking'?'Speaking':audioState==='thinking'?'Thinking':audioState==='listening'?'Listening':'Ready'}</span></span><div class="stage-caption"><strong>Coach Dev</strong><small>${modes.find(m=>m[0]===a.mode)?.[1]}</small></div></div></div>
- <div class="focus-panel"><section class="card focus" aria-live="polite"><header><span class="eyebrow">${a.turn?'FOCUS · '+String(a.turn).padStart(2,'0')+' / 05':'FIRST BALL'}</span>${button(icon('replay',16)+' Listen again','replay',{style:'btn ghost replay',attrs:'aria-label="Listen to coach again"'})}</header><h2>${titleOf(key)}</h2>${!a.turn&&remembered?`<p class="focus-context">Last session: ${remembered}</p>`:''}${lastPlayerMessage?`<p class="focus-context"><strong>${ln==='hi'?'TUMNE KAHA':'YOU SAID'}</strong> ${safe(lastPlayerMessage)}</p>`:''}<div class="coach-says"><span class="eyebrow">COACH DEV</span><p class="reply">${!a.turn?`${first()}, `:''}${safe(reply.cue)}</p></div>${reply.question?`<div class="coach-asks"><span class="eyebrow">${ln==='hi'?'AB TUM BATAO':'YOUR TURN'}</span><p>${safe(reply.question)}</p></div>`:''}${cue?`<p class="player-cue"><strong>PLAYER TIP</strong> ${cue}</p>`:''}${steps.length?`<div class="action-card"><div class="action-head"><span class="eyebrow">${icon('target',15)} ${ln==='hi'?'AAJ KI REPS':'YOUR NEXT REPS'}</span><small>${done.length} / ${steps.length} tried</small></div><ol class="rep-list">${steps.map((x,i)=>`<li>${button(`<span class="rep-mark">${done.includes(i)?icon('check',14):String(i+1).padStart(2,'0')}</span><span>${safe(x)}</span>`,'toggle-step',{value:String(i),style:'rep-step'+(done.includes(i)?' done':''),attrs:`aria-pressed="${done.includes(i)}" aria-label="${done.includes(i)?'Mark not tried':'Mark tried'}: ${safe(x)}"`})}</li>`).join('')}</ol>${button(a.appliedDrill?'Saved to Today’s Drill':'Save as today’s drill','set-drill',{style:'btn secondary save-drill',start:'check',disabled:a.appliedDrill})}</div>`:''}</section>
+ <div class="focus-panel">${voiceNotice}<section class="card focus" aria-live="polite"><header><span class="eyebrow">${a.turn?'FOCUS · '+String(a.turn).padStart(2,'0')+' / 05':'FIRST BALL'}</span>${button(icon('replay',16)+' Listen again','replay',{style:'btn ghost replay',attrs:'aria-label="Listen to coach again"'})}</header><h2>${titleOf(key)}</h2>${!a.turn&&remembered?`<p class="focus-context">Last session: ${remembered}</p>`:''}${lastPlayerMessage?`<p class="focus-context"><strong>${ln==='hi'?'TUMNE KAHA':'YOU SAID'}</strong> ${safe(lastPlayerMessage)}</p>`:''}<div class="coach-says"><span class="eyebrow">COACH DEV</span><p class="reply">${!a.turn?`${first()}, `:''}${safe(reply.cue)}</p></div>${reply.question?`<div class="coach-asks"><span class="eyebrow">${ln==='hi'?'AB TUM BATAO':'YOUR TURN'}</span><p>${safe(reply.question)}</p></div>`:''}${cue?`<p class="player-cue"><strong>PLAYER TIP</strong> ${cue}</p>`:''}${steps.length?`<div class="action-card"><div class="action-head"><span class="eyebrow">${icon('target',15)} ${ln==='hi'?'AAJ KI REPS':'YOUR NEXT REPS'}</span><small>${done.length} / ${steps.length} tried</small></div><ol class="rep-list">${steps.map((x,i)=>`<li>${button(`<span class="rep-mark">${done.includes(i)?icon('check',14):String(i+1).padStart(2,'0')}</span><span>${safe(x)}</span>`,'toggle-step',{value:String(i),style:'rep-step'+(done.includes(i)?' done':''),attrs:`aria-pressed="${done.includes(i)}" aria-label="${done.includes(i)?'Mark not tried':'Mark tried'}: ${safe(x)}"`})}</li>`).join('')}</ol>${button(a.appliedDrill?'Saved to Today’s Drill':'Save as today’s drill','set-drill',{style:'btn secondary save-drill',start:'check',disabled:a.appliedDrill})}</div>`:''}</section>
  ${can?`<div class="chips" aria-label="Suggested replies">${((ln==='hi'?romanChips:chipsBy)[key]||chipsBy.opening).map(x=>button(safe(x),'chip',{value:x,style:'btn secondary'})).join('')}</div><form id="coach-form" class="compose"><label class="sr" for="entry">Ask your cricket coach</label><input id="entry" name="message" maxlength="250" required placeholder="${ln==='hi'?'Apni cricket ki dikkat batao…':'What happened in the nets?'}" value="${safe(memoInput)}" autocomplete="off">${button(icon('mic'),'record',{style:'btn icon',attrs:'aria-label="Start or stop speaking to coach" aria-pressed="false" id="record"'})}<button type="submit" class="btn primary send" aria-label="Send message">${icon('arrow')}</button></form><div id="mic-state" class="fine" aria-live="polite">Tap the mic and speak. Your final words are sent to Coach Dev.</div>`:a.turn<5?`<div class="notice">${authConfigured()?'Your daily AI questions are used up. Come back tomorrow.':`You’re out of replies. Top up to continue this session. ${button('Open wallet','nav',{value:'account',style:'btn secondary'})}`}</div>`:''}
  ${a.turn?button(a.turn>=5?'Finish & get match note':'Finish session','finish',{end:'arrow',style:'btn '+(a.turn>=5?'primary':'ghost')}):''}</div></div>`;
 }
@@ -138,12 +144,13 @@ async function voice(key,manual=false,sample=false){
  stopVoice();const mine=voiceToken;
  const speech=sample?lessons.opening?.[loc()]:loc()==='hi'?(data.active?.replyText||data.active?.aiText||lessons[key]?.[loc()]):(data.active?.speechText||data.active?.replyText||data.active?.aiText||lessons[key]?.[loc()]);
  const savedVoice=speech===lessons[key]?.[loc()];
- if(savedVoice&&(sample||!voiceEnabled||authConfigured()&&!signedIn())){playSavedVoice(key,mine);return;}
+ if(savedVoice){playSavedVoice(key,mine);return;}
  if(speech&&authConfigured()&&!signedIn())status('Sign in to hear the AI coach. Using browser voice for now.');
- if(speech&&voiceEnabled&&(!authConfigured()||signedIn())){
+ const cacheKey=loc()+':'+speech;
+ if(speech&&voiceEnabled&&(!authConfigured()||signedIn())&&(speechCache.has(cacheKey)||!voiceQuotaExhausted())){
   try{
-   const cacheKey=loc()+':'+speech;let url=speechCache.get(cacheKey);
-   if(!url){phase('thinking');const response=await fetch('/api/speak',{method:'POST',headers:await apiHeaders(),body:JSON.stringify({text:speech,language:loc()})});if(!response.ok)throw Error(`voice service ${response.status}`);url=URL.createObjectURL(await response.blob());speechCache.set(cacheKey,url);if(speechCache.size>8){const oldest=speechCache.keys().next().value;URL.revokeObjectURL(speechCache.get(oldest));speechCache.delete(oldest);}}
+   let url=speechCache.get(cacheKey);
+   if(!url){phase('thinking');const response=await fetch('/api/speak',{method:'POST',headers:await apiHeaders(),body:JSON.stringify({text:speech,language:loc()})});if(!response.ok){if(response.status===429){const limit=await response.json().catch(()=>({}));aiVoiceRemaining=0;voiceResetAt=limit.resetAt||new Date(Math.ceil(Date.now()/86400000)*86400000).toISOString();render();}throw Object.assign(Error(`voice service ${response.status}`),{status:response.status});}url=URL.createObjectURL(await response.blob());speechCache.set(cacheKey,url);if(Number.isInteger(aiVoiceRemaining))aiVoiceRemaining=Math.max(0,aiVoiceRemaining-1);if(speechCache.size>8){const oldest=speechCache.keys().next().value;URL.revokeObjectURL(speechCache.get(oldest));speechCache.delete(oldest);}}
    if(mine!==voiceToken)return;
    if(audioContext?.state==='running'){
     try{
@@ -154,7 +161,7 @@ async function voice(key,manual=false,sample=false){
     }catch{}
    }
    const clip=new Audio(url);audio=clip;clip.addEventListener('playing',()=>{if(mine===voiceToken)phase('speaking')});clip.addEventListener('ended',()=>{if(mine===voiceToken)phase('idle')});clip.addEventListener('error',()=>{if(mine===voiceToken){phase('idle');status('Voice playback failed. Tap Replay to try again.')}});await clip.play();return;
-  }catch(error){if(mine!==voiceToken)return;phase('idle');status(error?.name==='NotAllowedError'?'Tap Replay to hear the coach.':/401/.test(error.message)?'Sign in again to hear the AI coach.':/429/.test(error.message)?'Daily voice limit reached. Using another voice.':'AI voice is temporarily unavailable. Using another voice.');}
+  }catch(error){if(mine!==voiceToken)return;phase('idle');if(error.status!==429)status(error?.name==='NotAllowedError'?'Tap Replay to hear the coach.':error.status===401?'Sign in again to hear the AI coach.':'AI voice is temporarily unavailable. Using another voice.');}
  }
  if(savedVoice){playSavedVoice(key,mine);return;}
  if(speech&&window.speechSynthesis&&window.SpeechSynthesisUtterance){
@@ -244,7 +251,7 @@ document.addEventListener('click',async e=>{
  const b=e.target.closest('[data-act]');if(!b||b.disabled)return;const a=b.dataset.act,v=b.dataset.value;
  if(a==='signin')openDialog({type:'signin'});
  if(a==='google')signInGoogle();
- if(a==='signout'){await signOut();aiRemaining=null;render();}
+ if(a==='signout'){await signOut();aiRemaining=null;aiVoiceRemaining=null;voiceResetAt=null;render();}
  if(a==='nav'){if(v==='coach')resume();else nav(v);}
  if(a==='enter'){patch({entered:true});nav(data.trial?'home':data.profile?'trial':'setup');}
  if(a==='sample'){if(audio&&!audio.paused){stopVoice();}else voice('opening',true,true);}
