@@ -1,7 +1,7 @@
 import {COACH_SYSTEM_PROMPT} from './coach-prompt.mjs';
 import {openRouterVoice,coachVoiceStyle} from './coach-voice.mjs';
 
-export const OPENROUTER_MODELS=Object.freeze({coach:'google/gemini-3.5-flash-lite',transcribe:'google/gemini-3.5-transcribe',speak:'microsoft/mai-voice-2.1'});
+export const OPENROUTER_MODELS=Object.freeze({coach:'openai/gpt-4.1',transcribe:'google/gemini-3.5-transcribe',speak:'microsoft/mai-voice-2.1'});
 export const openRouterEnabled=()=>!!process.env.OPENROUTER_API_KEY;
 
 async function request(path,payload,timeout){
@@ -14,9 +14,18 @@ async function request(path,payload,timeout){
 }
 
 export async function openRouterCoach(context){
- const response=await request('chat/completions',{model:OPENROUTER_MODELS.coach,messages:[{role:'system',content:COACH_SYSTEM_PROMPT},{role:'user',content:JSON.stringify(context)}],max_tokens:350,temperature:0.8},20000);
+ const response=await request('chat/completions',{model:OPENROUTER_MODELS.coach,messages:[{role:'system',content:COACH_SYSTEM_PROMPT},{role:'user',content:JSON.stringify(context)}],max_tokens:700,temperature:0.55,response_format:{type:'json_object'}},20000);
  const result=await response.json();
  return {text:String(result.choices?.[0]?.message?.content||'').trim(),usage:result.usage};
+}
+
+export async function openRouterHindiSpeech(text){
+ const instruction='Convert the provided Roman Hinglish coaching reply into natural Devanagari script for Hindi text-to-speech. Preserve every sentence, question, number, and cricket instruction exactly; do not answer, explain, add, or omit advice. Spell cricket words phonetically: bat=बैट, yorker=यॉर्कर, crease=क्रीज़, ball=बॉल, full toss=फुल टॉस, pace=पेस. Output only Devanagari text and punctuation, with no Latin letters.';
+ const response=await request('chat/completions',{model:'openai/gpt-4.1-mini',messages:[{role:'system',content:instruction},{role:'user',content:JSON.stringify({text})}],max_tokens:350,temperature:0},12000);
+ const result=await response.json();
+ const spoken=String(result.choices?.[0]?.message?.content||'').trim();
+ if(!spoken||/[A-Za-z]/.test(spoken)||!/[\u0900-\u097f]/.test(spoken))throw Error('Hindi speech conversion failed');
+ return spoken;
 }
 
 export async function openRouterTranscribe(encoded,mime){
@@ -34,7 +43,7 @@ export async function openRouterTranscribe(encoded,mime){
 }
 
 export async function openRouterSpeak(text,language){
- const response=await request('audio/speech',{model:OPENROUTER_MODELS.speak,input:text,voice:openRouterVoice(language),instructions:coachVoiceStyle(language),response_format:'mp3'},45000);
+ const response=await request('audio/speech',{model:OPENROUTER_MODELS.speak,input:text,voice:openRouterVoice(language),instructions:coachVoiceStyle(language),response_format:'mp3',speed:1.1},45000);
  const length=Number(response.headers.get('content-length')||0);
  if(length>2_000_000)throw Error('Voice response too large');
  const audio=Buffer.from(await response.arrayBuffer());

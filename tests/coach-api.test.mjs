@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {coachReply,handleApi} from '../tools/coach-api.mjs';
 
-test('Hinglish reply uses the same Roman text for display and the sampled voice',()=>{
- const reply=coachReply('{"displayText":"Yorker short pad rahi hai. Target kahan rakha?","speechText":"Yorker छोटी पड़ रही है। Target कहाँ रखा?"}','hi');
- assert.equal(reply.text,'Yorker short pad rahi hai. Target kahan rakha?');
- assert.equal(reply.speechText,reply.text);
+test('Hinglish reply keeps Roman display text and pronunciation-ready Hindi speech',()=>{
+ const reply=coachReply('{"displayText":"Bat se yorker khelo. Target kahan rakha?","speechText":"बैट से यॉर्कर खेलो। टारगेट कहाँ रखा?"}','hi');
+ assert.equal(reply.text,'Bat se yorker khelo. Target kahan rakha?');
+ assert.equal(reply.speechText,'बैट से यॉर्कर खेलो। टारगेट कहाँ रखा?');
+ assert.equal(coachReply('{"displayText":"Bat ko seedha rakho.","speechText":"bat को सीधा रखो।"}','hi').speechText,'बैट को सीधा रखो।');
  assert.equal(coachReply('Try a steady run-up. Where did it land?','en').speechText,'Try a steady run-up. Where did it land?');
  assert.equal(coachReply('Towel try kiya? Release point aage lao. Ball ab kahan girti hai?','hi').text,'Release point aage lao. Ball ab kahan girti hai?');
 });
@@ -30,17 +31,17 @@ test('child asking about yorker pace gets a specific answer with leather-ball sa
  t.after(()=>{globalThis.fetch=oldFetch;if(oldKey===undefined)delete process.env.OPENROUTER_API_KEY;else process.env.OPENROUTER_API_KEY=oldKey;});
  process.env.OPENROUTER_API_KEY='test-server-secret';
  let sent,calls=0;
- globalThis.fetch=async(_url,options)=>{calls++;sent=JSON.parse(options.body);const displayText='Pehle towel target par chhe yorker comfortable pace se daalo; jab length stable ho tab dheere pace badhao. Tumhari ball short girti hai ya full toss banti hai?';return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({displayText,speechText:displayText})}}]}));};
+ globalThis.fetch=async(_url,options)=>{const payload=JSON.parse(options.body);calls++;if(payload.model==='openai/gpt-4.1-mini')return new Response(JSON.stringify({choices:[{message:{content:'पहले टॉवल टारगेट पर छह यॉर्कर आराम से डालो। गेंद शॉर्ट गिरती है या फुल टॉस बनती है?'}}]}));sent=payload;const displayText='Pehle towel target par chhe yorker comfortable pace se daalo; jab length stable ho tab dheere pace badhao. Tumhari ball short girti hai ya full toss banti hai?';return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({displayText})}}]}));};
  const req={method:'POST',headers:{},async *[Symbol.asyncIterator](){yield Buffer.from(JSON.stringify({message:'Bowling speed main kaise fast karun aur yorker ball pe kaise focus karun?',profile:{age:'kid',ball:'leather',lang:'hi'}}));}};
  const res={status:0,payload:'',writeHead(status){this.status=status;},end(value){this.payload=value;}};
  await handleApi(req,res,new URL('http://localhost/api/coach'));
  const reply=JSON.parse(res.payload);
- assert.equal(res.status,200);assert.equal(calls,1);
+ assert.equal(res.status,200);assert.equal(calls,2);
  assert.equal(JSON.parse(sent.messages[1].content).message.includes('yorker'),true);
  assert.match(reply.text,/adult coach.*protective gear/);
  assert.match(reply.text,/towel target.*pace/);
  assert.doesNotMatch(reply.text,/Abhi tum kis skill/);
- assert.equal(reply.speechText,reply.text);
+ assert.match(reply.speechText,/यॉर्कर/);
 });
 
 test('coach receives recent player words and replies as conversation context',async t=>{
@@ -48,7 +49,7 @@ test('coach receives recent player words and replies as conversation context',as
  t.after(()=>{globalThis.fetch=oldFetch;if(oldKey===undefined)delete process.env.OPENROUTER_API_KEY;else process.env.OPENROUTER_API_KEY=oldKey;});
  process.env.OPENROUTER_API_KEY='test-server-secret';
  let sent;
- globalThis.fetch=async(_url,options)=>{sent=JSON.parse(options.body);return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({displayText:'Full toss ban rahi hai toh release point thoda peeche lao. Ab ball kahan gir rahi hai?',speechText:'Full toss ban rahi hai toh release point thoda peeche lao. Ab ball kahan gir rahi hai?'})}}]}));};
+ globalThis.fetch=async(_url,options)=>{const payload=JSON.parse(options.body);if(payload.model==='openai/gpt-4.1-mini')return new Response(JSON.stringify({choices:[{message:{content:'फुल टॉस बन रही है तो अगली गेंद कहाँ गिर रही है?'}}]}));sent=payload;return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({displayText:'Full toss ban rahi hai toh release point thoda peeche lao. Ab ball kahan gir rahi hai?'})}}]}));};
  const req={method:'POST',headers:{},async *[Symbol.asyncIterator](){yield Buffer.from(JSON.stringify({message:'Towel lagaya but now full toss hai',profile:{age:'adult',ball:'tennis',lang:'hi'},conversation:[{player:'Yorker short padti hai',coach:'Towel ko target banao. Kitni ball paas gayi?'},{player:'Towel lagaya',coach:'Release point check karo. Ab kya ho raha hai?'}]}));}};
  const res={status:0,payload:'',writeHead(status){this.status=status;},end(value){this.payload=value;}};
  await handleApi(req,res,new URL('http://localhost/api/coach'));
@@ -105,11 +106,11 @@ test('coach uses Gemini as a second model when OpenRouter repeats twice',async t
  t.after(()=>{globalThis.fetch=oldFetch;if(oldKey===undefined)delete process.env.OPENROUTER_API_KEY;else process.env.OPENROUTER_API_KEY=oldKey;if(oldGemini===undefined)delete process.env.GEMINI_API_KEY;else process.env.GEMINI_API_KEY=oldGemini;});
  process.env.OPENROUTER_API_KEY='test-server-secret';process.env.GEMINI_API_KEY='test-gemini-key';
  const calls=[];
- globalThis.fetch=async(url)=>{calls.push(String(url));return String(url).includes('openrouter.ai')?new Response(JSON.stringify({choices:[{message:{content:'{"displayText":"Towel ko target banao. Agli chhe ball mein kitni towel par lagi?"}'}}]})):new Response(JSON.stringify({candidates:[{content:{parts:[{text:'{"displayText":"Release point ko thoda aage le jao. Ab ball crease ke kis hissa mein gir rahi hai?"}'}]}}]}));};
+ globalThis.fetch=async(url,options)=>{calls.push(String(url));if(String(url).includes('openrouter.ai')){const payload=JSON.parse(options.body);return new Response(JSON.stringify({choices:[{message:{content:payload.model==='openai/gpt-4.1-mini'?'रिलीज़ पॉइंट को थोड़ा आगे ले जाओ। अब बॉल क्रीज़ के किस हिस्से में गिर रही है?':'{"displayText":"Towel ko target banao. Agli chhe ball mein kitni towel par lagi?"}'}}]}));}return new Response(JSON.stringify({candidates:[{content:{parts:[{text:'{"displayText":"Release point ko thoda aage le jao. Ab ball crease ke kis hissa mein gir rahi hai?"}'}]}}]}));};
  const req={method:'POST',headers:{},async *[Symbol.asyncIterator](){yield Buffer.from(JSON.stringify({message:'Yorker short padti hai',profile:{lang:'hi',ball:'tennis'},previousReply:'Towel ko target banao. Agli chhe ball mein kitni towel par lagi?'}));}};
  const res={status:0,payload:'',writeHead(status){this.status=status;},end(value){this.payload=value;}};
  await handleApi(req,res,new URL('http://localhost/api/coach'));
- assert.equal(res.status,200);assert.deepEqual(calls.map(url=>new URL(url).hostname),['openrouter.ai','openrouter.ai','generativelanguage.googleapis.com']);
+ assert.equal(res.status,200);assert.deepEqual(calls.map(url=>new URL(url).hostname),['openrouter.ai','openrouter.ai','generativelanguage.googleapis.com','openrouter.ai']);
  assert.equal(JSON.parse(res.payload).source,'gemini');
  assert.match(JSON.parse(res.payload).text,/Release point/);
 });

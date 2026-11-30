@@ -143,7 +143,7 @@ async function voice(key,manual=false,sample=false){
  if(data.muted&&!manual)return;
  if(data.muted&&manual){patch({muted:false});render();}
  stopVoice();const mine=voiceToken;
- const speech=sample?lessons.opening?.[loc()]:loc()==='hi'?(data.active?.replyText||data.active?.aiText||lessons[key]?.[loc()]):(data.active?.speechText||data.active?.replyText||data.active?.aiText||lessons[key]?.[loc()]);
+ const speech=sample?lessons.opening?.[loc()]:(data.active?.speechText||data.active?.replyText||data.active?.aiText||lessons[key]?.[loc()]);
  const savedVoice=speech===lessons[key]?.[loc()]&&(sample||!authConfigured());
  if(savedVoice){playSavedVoice(key,mine);return;}
  if(speech&&authConfigured()&&!signedIn()){voiceProblem='Sign in to hear Coach Dev’s voice.';render();return;}

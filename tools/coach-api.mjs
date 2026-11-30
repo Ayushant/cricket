@@ -1,7 +1,7 @@
 import {COACH_SYSTEM_PROMPT} from './coach-prompt.mjs';
 import {COACH_VOICE,coachVoiceStyle} from './coach-voice.mjs';
 import {authEnabled,authRequired,checkQuota,consumeQuota,quotaStatus} from './ai-quota.mjs';
-import {openRouterEnabled,openRouterCoach,openRouterTranscribe,openRouterSpeak} from './openrouter.mjs';
+import {openRouterEnabled,openRouterCoach,openRouterHindiSpeech,openRouterTranscribe,openRouterSpeak} from './openrouter.mjs';
 
 const openaiKey=()=>process.env.OPENAI_API_KEY;
 const geminiKey=()=>process.env.GEMINI_API_KEY;
@@ -35,7 +35,8 @@ export function coachReply(raw,language='en'){
   return sentences.filter((sentence,index)=>index===lastQuestion||!sentence.includes('?')).join(' ').slice(0,600);
  };
  const text=clean(result.displayText||result.text||raw);
- return {text,speechText:text};
+ const spoken=language==='hi'?(clean(/[\u0900-\u097f]/.test(result.speechText||'')?result.speechText:text).replace(/\bfull toss\b/gi,'फुल टॉस').replace(/\byorker\b/gi,'यॉर्कर').replace(/\bcrease\b/gi,'क्रीज़').replace(/\bbat\b/gi,'बैट').replace(/\bball\b/gi,'बॉल')):text;
+ return {text,speechText:spoken};
 }
 function safetyReply(context){
  if(/\b(concussion|head injury|head hit|hit (?:my|the) head|severe pain|fracture|bleeding|behosh|chakkar|sar pe lagi|bahut dard)\b/i.test(context.message)){const text=context.language==='hi'?'Abhi practice rok do. Parent ya coach ko batao aur doctor se check karvao. Kya tum safe jagah par ho?':'Stop practice now. Tell a parent or coach and get medical help. Are you somewhere safe?';return {text,speechText:text};}
@@ -48,7 +49,8 @@ function withLeatherSafety(reply,context){
  if(hasSupervision&&hasProtection)return reply;
  const note=context.language==='hi'?'Leather ball ke liye adult coach aur protective gear zaroor rakho.':'For leather-ball practice, have an adult coach and proper protective gear.';
  const text=`${note} ${reply.text}`.trim();
- return {text,speechText:text};
+ const spokenNote=context.language==='hi'&&reply.speechText!==reply.text?'लेदर बॉल के लिए बड़े कोच और प्रोटेक्टिव गियर साथ रखो।':note;
+ return {text,speechText:`${spokenNote} ${reply.speechText}`.trim()};
 }
 function repeatedCoachReply(reply,context){
  const normalize=value=>String(value||'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
@@ -56,8 +58,15 @@ function repeatedCoachReply(reply,context){
  const question=text=>text.match(/[^.!?]*\?\s*$/)?.[0]||'';
  const cue=text=>text.slice(0,text.length-question(text).length).trim();
  const words=text=>new Set(normalize(text).split(' ').filter(word=>word.length>2&&!/^(the|and|you|your|did|does|what|where|when|with|from|this|that|have|are|can|will|tum|abhi|kya|hai|hain|aur|mein|par|kar|rahe|rahi|bhi|kaise)$/.test(word)).map(word=>word.length>5&&word.endsWith('ing')?word.slice(0,-3):word.length>4&&word.endsWith('ed')?word.slice(0,-2):word.length>4&&word.endsWith('s')&&!word.endsWith('ss')?word.slice(0,-1):word));
- const overlap=(a,b,min)=>{const first=words(a),second=words(b);return first.size>=min&&second.size>=min&&[...first].filter(word=>second.has(word)).length/Math.min(first.size,second.size)>=0.7;};
+ const overlap=(a,b,min)=>{const first=words(a),second=words(b),shared=[...first].filter(word=>second.has(word)).length;return first.size>=min&&second.size>=min&&shared>=min&&shared/Math.min(first.size,second.size)>=0.7;};
  return earlier.some(text=>normalize(text)===normalize(reply.text)||overlap(question(reply.text),question(text),2)||overlap(cue(reply.text),cue(text),4));
+}
+function coachingGuide(message){
+ const value=message.toLowerCase();
+ if(/\byorker\b/.test(value)&&/\b(short|chhoti|choti|peeche)\b/.test(value))return 'The player says a yorker lands short. Acknowledge any target already tried. Mark the intended landing area near the batter’s toes at the batting crease with flat chalk, not another object. Keep run-up and pace stable for six balls and count short, on-target, and full-toss landings. Do not guess their release timing or prescribe a new bowling action.';
+ if(/\b(yorker|bowling)\b/.test(value)&&/\b(speed|fast|pace|tez)\b/.test(value))return 'Address both pace and yorker accuracy. Start with a repeatable run-up rhythm, then six balls at a flat target near the batter’s toes. Count target hits. Increase tempo gradually only after line and length stay controlled; do not tell them to force the arm or change the action.';
+ if(/\b(bat|batting)\b/.test(value)&&/\b(late|timing|full)\b/.test(value))return 'For late bat contact on a full ball, suggest six gentle underarm feeds from a partner. Prepare the bat early, play with a short straight swing, and note whether contact happens near the front pad under the head. Do not assert a backlift or footwork fault from text alone.';
+ return '';
 }
 async function geminiTranscribe(encoded,mime){
  const model=process.env.GEMINI_TRANSCRIBE_MODEL||'gemini-3.5-transcribe';
@@ -107,7 +116,7 @@ export async function handleApi(req,res,url){
    const p=input.profile||{};
    const conversation=(Array.isArray(input.conversation)?input.conversation:[]).slice(-4).map(turn=>({player:String(turn?.player||'').slice(0,250),coach:String(turn?.coach||'').slice(0,600)})).filter(turn=>turn.player&&turn.coach);
    const statedBall=/\b(leather|season[ -]?ball|red[ -]?ball)\b/i.test(message)?'leather':/\b(tennis|soft[ -]?ball|tape[ -]?ball)\b/i.test(message)?'tennis':null;
-   const context={message,language:p.lang==='hi'?'hi':'en',age:['kid','youth','adult'].includes(p.age)?p.age:'adult',skill:['beginner','intermediate','advanced'].includes(p.skill)?p.skill:'beginner',ball:statedBall||(['tennis','leather','both'].includes(p.ball)?p.ball:'both'),mode:['fix','plan','match'].includes(input.mode)?input.mode:'fix',previousFocus:String(input.previousFocus||'').slice(0,60),previousReply:String(input.previousReply||'').slice(0,600),conversation};
+   const context={message,language:p.lang==='hi'?'hi':'en',age:['kid','youth','adult'].includes(p.age)?p.age:'adult',skill:['beginner','intermediate','advanced'].includes(p.skill)?p.skill:'beginner',ball:statedBall||(['tennis','leather','both'].includes(p.ball)?p.ball:'both'),mode:['fix','plan','match'].includes(input.mode)?input.mode:'fix',previousFocus:String(input.previousFocus||'').slice(0,60),previousReply:String(input.previousReply||'').slice(0,600),conversation,coachingGuide:coachingGuide(message)};
    const previousQuestions=[context.previousReply,...conversation.map(turn=>turn.coach)].filter(Boolean).map(text=>text.match(/[^.!?]*\?\s*$/)?.[0]?.trim()).filter(Boolean);
    context.askedQuestions=[...new Set(previousQuestions)];
    const safety=safetyReply(context);
@@ -131,8 +140,10 @@ export async function handleApi(req,res,url){
    }
    if(repeatedCoachReply(reply,context))throw Object.assign(Error('Coach repeated an earlier reply. Please try again.'),{status:503});
    if(!reply.text)throw Error('AI returned no coaching text');
+   const safeReply=withLeatherSafety(reply,context);
+   if(context.language==='hi'&&openRouterEnabled())safeReply.speechText=await openRouterHindiSpeech(safeReply.text);
    const quota=authEnabled()?await consumeQuota(req,'coach'):null;
-   json(res,200,{...withLeatherSafety(reply,context),source:generated.provider,...(quota?{remainingToday:quota.remaining,dailyLimit:quota.limit}: {})});return true;
+   json(res,200,{...safeReply,source:generated.provider,...(quota?{remainingToday:quota.remaining,dailyLimit:quota.limit}: {})});return true;
   }
   const mime=String(input.mime||'');
   const encoded=String(input.audio||'');
