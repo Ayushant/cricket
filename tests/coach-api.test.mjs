@@ -114,21 +114,16 @@ test('coach uses Gemini as a second model when OpenRouter repeats twice',async t
  assert.match(JSON.parse(res.payload).text,/Release point/);
 });
 
-test('speech uses the existing Gemini key when OpenRouter cannot fund TTS',async t=>{
+test('speech keeps the same provider when OpenRouter cannot fund TTS',async t=>{
  const saved={openrouter:process.env.OPENROUTER_API_KEY,gemini:process.env.GEMINI_API_KEY,fetch:globalThis.fetch};
  t.after(()=>{globalThis.fetch=saved.fetch;for(const [name,value] of [['OPENROUTER_API_KEY',saved.openrouter],['GEMINI_API_KEY',saved.gemini]]){if(value===undefined)delete process.env[name];else process.env[name]=value;}});
  process.env.OPENROUTER_API_KEY='test-openrouter-key';process.env.GEMINI_API_KEY='test-gemini-key';
- const wav=Buffer.alloc(44);wav.write('RIFF');wav.write('WAVE',8);
  const calls=[];
- let geminiPayload;
- globalThis.fetch=async(url,options)=>{calls.push(String(url));if(String(url).includes('openrouter.ai'))return new Response(JSON.stringify({error:{message:'credits'}}),{status:402});geminiPayload=JSON.parse(options.body);return new Response(JSON.stringify({steps:[{content:[{type:'audio',data:wav.toString('base64')}]}]}));};
+ globalThis.fetch=async url=>{calls.push(String(url));return new Response(JSON.stringify({error:{message:'credits'}}),{status:402});};
  const req={method:'POST',headers:{},async *[Symbol.asyncIterator](){yield Buffer.from(JSON.stringify({text:'Bowl fuller.',language:'en'}));}};
  const res={status:0,payload:null,writeHead(status,headers){this.status=status;this.headers=headers;},end(value){this.payload=value;}};
  await handleApi(req,res,new URL('http://localhost/api/speak'));
- assert.equal(res.status,200);
- assert.equal(res.headers['Content-Type'],'audio/wav');
- assert.deepEqual(calls.map(url=>new URL(url).hostname),['openrouter.ai','generativelanguage.googleapis.com']);
- assert.equal(res.payload.toString('ascii',0,4),'RIFF');
- assert.equal(geminiPayload.generation_config.speech_config[0].voice,'Puck');
- assert.match(geminiPayload.input[0].content[0].annotations[0].style,/vary the emphasis.*real curiosity/);
+ assert.equal(res.status,503);
+ assert.deepEqual(calls.map(url=>new URL(url).hostname),['openrouter.ai']);
+ assert.match(JSON.parse(res.payload).error,/AI service unavailable/);
 });
