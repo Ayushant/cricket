@@ -1,0 +1,134 @@
+import {COACH_SYSTEM_PROMPT} from './coach-prompt.mjs';
+import {authEnabled,authRequired,consumeQuota,quotaStatus} from './ai-quota.mjs';
+import {openRouterEnabled,openRouterCoach,openRouterTranscribe,openRouterSpeak} from './openrouter.mjs';
+
+const openaiKey=()=>process.env.OPENAI_API_KEY;
+const geminiKey=()=>process.env.GEMINI_API_KEY;
+const json=(res,status,body)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(body));};
+async function body(req,max=2_100_000){
+ let size=0,chunks=[];
+ for await(const chunk of req){size+=chunk.length;if(size>max)throw Error('Request too large');chunks.push(chunk);}
+ return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+}
+async function api(path,options){
+ const response=await fetch('https://api.openai.com/v1/'+path,{...options,headers:{Authorization:`Bearer ${openaiKey()}`,...options.headers},signal:AbortSignal.timeout(20000)});
+ if(!response.ok)throw Error(`AI service returned ${response.status}`);
+ return response.json();
+}
+async function gemini(path,payload){
+ const response=await fetch('https://generativelanguage.googleapis.com/v1beta/'+path,{method:'POST',headers:{'x-goog-api-key':geminiKey(),'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(45000)});
+ if(!response.ok){const detail=await response.json().catch(()=>({}));throw Object.assign(Error(`Gemini service returned ${response.status}: ${String(detail.error?.message||'Unknown provider error').slice(0,240)}`),{status:response.status});}
+ return response.json();
+}
+const interactionText=result=>String(result.output_text||result.steps?.flatMap(step=>step.content||[]).filter(part=>part.type==='text').map(part=>part.text).join(' ')||'').trim();
+async function geminiCoach(context){
+ const result=await gemini(`models/${process.env.GEMINI_COACH_MODEL||'gemini-3.5-flash-lite'}:generateContent`,{systemInstruction:{parts:[{text:COACH_SYSTEM_PROMPT}]},contents:[{role:'user',parts:[{text:JSON.stringify(context)}]}],generationConfig:{maxOutputTokens:350,temperature:0.8,responseMimeType:'application/json'}});
+ return String(result.candidates?.[0]?.content?.parts?.map(part=>part.text||'').join(' ')||'').trim();
+}
+export function coachReply(raw,language='en'){
+ let result;
+ try{result=JSON.parse(String(raw).replace(/^```(?:json)?\s*|\s*```$/g,''));}catch{result={displayText:raw};}
+ const clean=value=>{
+  const sentences=String(value||'').replace(/[*_`#]/g,'').replace(/\s+/g,' ').trim().split(/(?<=[.!?।])\s+/);
+  const lastQuestion=sentences.findLastIndex(sentence=>sentence.includes('?'));
+  return sentences.filter((sentence,index)=>index===lastQuestion||!sentence.includes('?')).join(' ').slice(0,600);
+ };
+ const text=clean(result.displayText||result.text||raw);
+ return {text,speechText:text};
+}
+function safetyReply(context){
+ if(/\b(concussion|head injury|head hit|hit (?:my|the) head|severe pain|fracture|bleeding|behosh|chakkar|sar pe lagi|bahut dard)\b/i.test(context.message)){const text=context.language==='hi'?'Abhi practice rok do. Parent ya coach ko batao aur doctor se check karvao. Kya tum safe jagah par ho?':'Stop practice now. Tell a parent or coach and get medical help. Are you somewhere safe?';return {text,speechText:text};}
+ return null;
+}
+function withLeatherSafety(reply,context){
+ if(context.age!=='kid'||context.ball!=='leather')return reply;
+ const hasSupervision=/\b(adult|coach|parent|bade)\b/i.test(reply.text);
+ const hasProtection=/\b(gear|protective|protection|helmet|pads|gloves)\b/i.test(reply.text);
+ if(hasSupervision&&hasProtection)return reply;
+ const note=context.language==='hi'?'Leather ball ke liye adult coach aur protective gear zaroor rakho.':'For leather-ball practice, have an adult coach and proper protective gear.';
+ const text=`${note} ${reply.text}`.trim();
+ return {text,speechText:text};
+}
+function repeatedCoachReply(reply,context){
+ const normalize=value=>String(value||'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+ const earlier=[context.previousReply,...context.conversation.map(turn=>turn.coach)].filter(Boolean);
+ const current=normalize(reply.text);
+ const question=normalize(reply.text.match(/[^.!?]*\?\s*$/)?.[0]);
+ return earlier.some(text=>normalize(text)===current||question&&normalize(text.match(/[^.!?]*\?\s*$/)?.[0])===question);
+}
+async function geminiTranscribe(encoded,mime){
+ const model=process.env.GEMINI_TRANSCRIBE_MODEL||'gemini-3.5-transcribe';
+ const result=await gemini('interactions',{model:model.startsWith('models/')?model:`models/${model}`,input:[{type:'audio',data:encoded,mime_type:mime.split(';')[0]==='audio/mp4'?'audio/m4a':mime.split(';')[0]}]});
+ return interactionText(result);
+}
+async function geminiSpeak(text,language){
+ const style=language==='hi'?'One adult male Indian cricket coach, warm and grounded. Natural conversational Hinglish, not a formal announcement. Clear cricket terms, relaxed pace, and short pauses.':'One adult male Indian cricket coach, warm and grounded. Natural conversational Indian English, not a formal announcement. Clear cricket terms, relaxed pace, and short pauses.';
+ const payload={model:process.env.GEMINI_TTS_MODEL||'gemini-3.8-flash-tts',input:[{type:'user_input',content:[{type:'text',text,annotations:[{type:'speech_metadata',style}]}]}],response_format:{type:'audio'},generation_config:{speech_config:[{voice:process.env.GEMINI_TTS_VOICE||'Charon'}]}};
+ let result;
+ try{result=await gemini('interactions',payload);}catch(err){if(err.status!==429||process.env.GEMINI_TTS_MODEL)throw err;result=await gemini('interactions',{...payload,model:'gemini-3.8-flash-lite-tts'});}
+ const audio=result.steps?.flatMap(step=>step.content||[]).filter(part=>part.type==='audio'&&part.data).at(-1);
+ if(!audio)throw Error('Gemini returned no audio');
+ return Buffer.from(audio.data,'base64');
+}
+export async function handleApi(req,res,url){
+ if(url.pathname==='/api/config'&&req.method==='GET'){
+  const available=!authRequired()||authEnabled();
+  json(res,200,{aiEnabled:available&&!!(openRouterEnabled()||geminiKey()||openaiKey()),voiceEnabled:available&&!!(openRouterEnabled()||geminiKey()),authEnabled:authEnabled(),googleAuthEnabled:process.env.GOOGLE_AUTH_ENABLED==='true',supabaseUrl:authEnabled()?process.env.SUPABASE_URL:undefined,supabasePublishableKey:authEnabled()?process.env.SUPABASE_PUBLISHABLE_KEY:undefined});return true;
+ }
+ if(url.pathname==='/api/quota'){
+  if(req.method!=='GET'){json(res,405,{error:'GET required'});return true;}
+  try{json(res,200,await quotaStatus(req));}catch(err){json(res,err.status||503,{error:err.message});}return true;
+ }
+ if(!['/api/coach','/api/transcribe','/api/speak'].includes(url.pathname))return false;
+ if(req.method!=='POST'){json(res,405,{error:'POST required'});return true;}
+ if(authRequired()&&!authEnabled()){json(res,503,{error:'Sign-in service is not configured.'});return true;}
+ if(!(openRouterEnabled()||geminiKey()||openaiKey())){json(res,503,{error:'AI is not configured on this server.'});return true;}
+ try{
+  const input=await body(req);
+  if(url.pathname==='/api/speak'){
+   if(!(openRouterEnabled()||geminiKey())){json(res,503,{error:'AI voice is not configured.'});return true;}
+   const text=String(input.text||'').trim().slice(0,600);
+   if(!text){json(res,400,{error:'Text is required.'});return true;}
+   if(authEnabled())await consumeQuota(req,'speak');
+   const language=input.language==='hi'?'hi':'en';
+   let audio;
+   if(openRouterEnabled()){
+    try{audio=await openRouterSpeak(text,language);}catch(err){if(err.providerStatus!==402||!geminiKey())throw err;audio=await geminiSpeak(text,language);}
+   }else audio=await geminiSpeak(text,language);
+   res.writeHead(200,{'Content-Type':'audio/wav','Content-Length':audio.length,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(audio);return true;
+  }
+  if(url.pathname==='/api/coach'){
+   const message=String(input.message||'').trim().slice(0,500);
+   if(!message){json(res,400,{error:'A message is required.'});return true;}
+   const quota=authEnabled()?await consumeQuota(req,'coach'):null;
+   const p=input.profile||{};
+   const conversation=(Array.isArray(input.conversation)?input.conversation:[]).slice(-4).map(turn=>({player:String(turn?.player||'').slice(0,250),coach:String(turn?.coach||'').slice(0,600)})).filter(turn=>turn.player&&turn.coach);
+   const statedBall=/\b(leather|season[ -]?ball|red[ -]?ball)\b/i.test(message)?'leather':/\b(tennis|soft[ -]?ball|tape[ -]?ball)\b/i.test(message)?'tennis':null;
+   const context={message,language:p.lang==='hi'?'hi':'en',age:['kid','youth','adult'].includes(p.age)?p.age:'adult',skill:['beginner','intermediate','advanced'].includes(p.skill)?p.skill:'beginner',ball:statedBall||(['tennis','leather','both'].includes(p.ball)?p.ball:'both'),mode:['fix','plan','match'].includes(input.mode)?input.mode:'fix',previousFocus:String(input.previousFocus||'').slice(0,60),previousReply:String(input.previousReply||'').slice(0,600),conversation};
+   const safety=safetyReply(context);
+   if(safety){json(res,200,{...safety,...(quota?{remainingToday:quota.remaining,dailyLimit:quota.limit}:{})});return true;}
+   const generate=async(nextContext)=>{
+    if(openRouterEnabled())return (await openRouterCoach(nextContext)).text;
+    if(geminiKey())return geminiCoach(nextContext);
+    const answer=await api('responses',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:process.env.OPENAI_MODEL||'gpt-4.1-mini',instructions:COACH_SYSTEM_PROMPT,input:JSON.stringify(nextContext),max_output_tokens:350,store:false})});
+    return answer.output?.flatMap(item=>item.content||[]).filter(part=>part.type==='output_text').map(part=>part.text).join(' ').trim();
+   };
+   let reply=coachReply(await generate(context),context.language);
+   if(repeatedCoachReply(reply,context))reply=coachReply(await generate({...context,retryInstruction:'Your last answer or question repeated an earlier coach turn. Answer the current player message with a different cue and a new question.'}),context.language);
+   if(repeatedCoachReply(reply,context))throw Object.assign(Error('Coach repeated an earlier reply. Please try again.'),{status:503});
+   if(!reply.text)throw Error('AI returned no coaching text');
+   json(res,200,{...withLeatherSafety(reply,context),...(quota?{remainingToday:quota.remaining,dailyLimit:quota.limit}: {})});return true;
+  }
+  const mime=String(input.mime||'');
+  const encoded=String(input.audio||'');
+  if(!/^(audio\/webm|audio\/ogg|audio\/mp4|audio\/mpeg|audio\/wav)(;|$)/.test(mime)||encoded.length>2_000_000||!encoded){json(res,400,{error:'Unsupported or oversized recording.'});return true;}
+  const bytes=Buffer.from(encoded,'base64');
+  if(bytes.length>1_500_000){json(res,413,{error:'Recording is too large.'});return true;}
+  if(authEnabled())await consumeQuota(req,'transcribe');
+  let text;
+  if(openRouterEnabled())text=(await openRouterTranscribe(encoded,mime)).text;
+  else if(geminiKey())text=await geminiTranscribe(encoded,mime);
+  else {const extension=mime.includes('webm')?'webm':mime.includes('ogg')?'ogg':mime.includes('mp4')?'mp4':mime.includes('wav')?'wav':'mp3';const form=new FormData();form.append('model','gpt-transcribe');form.append('file',new Blob([bytes],{type:mime}),`voice.${extension}`);const transcript=await api('audio/transcriptions',{method:'POST',body:form});text=transcript.text;}
+  json(res,200,{text:String(text||'').trim().slice(0,500)});return true;
+ }catch(err){console.error('[coach-api]',url.pathname,err.message);const status=err.status|| (err.message==='Request too large'?413:502);json(res,status,{error:[401,429,503,413].includes(status)?err.message:'AI request failed. Please try again.',...(status===429?{remainingToday:0,dailyLimit:err.limit,resetAt:err.resetAt}:{})});return true;}
+}

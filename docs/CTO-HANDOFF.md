@@ -1,0 +1,31 @@
+# CricBuddy | CTO handoff
+## Recommendation
+Approve the five-screen interaction and voice direction with a small adult pilot before turning on paid access. Start with a curated cricket lesson bank. Add hosted AI and metered voice only after measuring how often real players exhaust the library and what they pay for. Do not send children's data to speech, analytics, or reasoning providers until the privacy and consent flow is reviewed.
+
+### Implemented and remaining
+| Area | Included in this project | Production work |
+|---|---|---|
+| Welcome and access | Local entry and return routing | Google OAuth; account recovery; consent and deletion before youth onboarding |
+| Player profile | Editable preferences, name, age, gender, ball format, level and language; form card | Server-side account memory, verified guardian workflow and data retention rules; reviewed age, gender and regional personalization |
+| Clubhouse | Drill, same-day deduplication, streak, form rating, recent coaching notes, nav and install helper | Cross-device memory, approved event instrumentation, real practice evaluation |
+| Coach | Single active card, guided replies, curated intent logic, stateful avatar, two voice tracks, keyboard and browser dictation, drills and sharing | Funded AI routing and model QA; measured outdoor voice accuracy and cross-device playback; natural reading of names and match context; genuine phoneme lip sync |
+| Account | Demo wallet, trial and paid packs simulated with local receipts; preference editor | Live compliant payment provider, verified webhook, plan/credit ledger, revenue reporting, refunds |
+| Deployment | Local Node server and portable static assets | Client-owned repo, cloud, domain, OAuth, database, payment and AI accounts; HTTPS and production monitoring |
+
+The 14-year-old gap in the brief is mapped to the 14–24 band in this preview and should be explicitly approved before launch. Phase one avoids gender-based assumptions: gender is optional in effect via “prefer not to say,” and the curated coaching copy uses inclusive phrasing.
+
+## Proposed architecture
+- **App:** static PWA served over HTTPS. Cache curated content and bundled voice. Do not cache auth responses, private media or payment data. Use a client-owned stack with documented service identities and recovery procedures.
+- **Backend:** server-authoritative user profiles, progress, drills, session notes and wallet. Postgres tables: players, drills, sessions, turns, packs, payment_events, grant_ledger, use_ledger; every tenant/resource read is scoped to its authenticated owner. Never trust browser balance, price, pack entitlement, completion, or account IDs.
+- **Turns:** accept a unique client request ID per user and session. Reserve a credit in a transaction before paid inference, return a prior result for duplicate IDs, then commit deduction only once after a valid response. Release failed/expired reservations using an idempotent cleanup job. Apply per-user and per-IP abuse limits. Keep the free greeting cached and out of the ledger.
+- **Payments:** server creates the order using canonical pack SKU, amount and currency. Verify the provider signature using the raw webhook body and reconcile order/amount/state before crediting. Use unique provider event ID and order ID to prevent duplicate grant. Enable live mode only after sandbox success for retries, failures, duplicates, refunds and late delivery.
+- **Coaching service:** structured response contract: 2–3 short sentences capped at 45 words, diagnostic question, optional three-step action and two quick replies. Restrict to cricket instruction. Decline off-topic and injury diagnosis; prefer curated, age-appropriate safe fallback. Persist summary fields, not raw audio by default.
+- **Voice:** benchmark a licensed Indian-English/Hinglish voice with coaches and players before choosing a provider. Use the same warm register across languages, with intentional phrase pauses and a clear diagnostic lift. Return text first; bundle common clips and fetch paid speech only on cache misses within budget. Review pronunciation of yorker, inswing, googly, matting, crease and full toss. Keep dictation editable and separate from Send.
+
+## Budget and release gates (not a priced quote)
+At 100 active users and a strict ₹2,000 monthly infrastructure/AI cap, average infrastructure and AI spend must be **under ₹20 per active user**. At an assumed 10 completed replies per player per active day across 20 active days, that's 20,000 turns/month and **under ₹0.10/turn even before fixed costs**. Example arithmetic, not a vendor quote: reserving ₹500 fixed leaves under ₹1,500 for variable usage (under ₹0.075 per turn); 80,000 turns at maximum monthly-pack usage would leave under ₹0.01875. Model, TTS, STT, retry and observability costs must all fit. A ₹220 ARPU allows at most ₹22 per player for all variable costs counted in a 90% contribution target. At an illustrative 2% charge (₹4.40, before any applicable taxes), only ₹17.60 remains for infra/AI. Contribution margin is not net profit. Measure actual invoices, taxes, fees, support and usage before committing to price or margin. Stop paid fallback or enforce quotas when budget alarms trigger, and show an honest limited-mode cue.
+
+1. **Voice QA:** benchmark an adult Indian English and Roman Hinglish panel across fan, wind and crowd noise. Measure raw term recall, correction rate, task completion, and word-by-word replay quality. Capture permission-denied and unsupported-browser fallback.
+2. **Latency:** measure p50 and p95 time from submit to text and first audible sample separately, across cold and warm sessions on real mid-range phones over Indian 4G/5G. Do not represent the 1.5s target as achieved before measuring.
+3. **Payment and identity:** run signed webhook replay, sandbox UPI, account recovery, deletion and credit exhaustion scenarios. Verify no double credit or charge on retry or simultaneous requests.
+4. **Acceptance:** show all five screens on iOS and budget Android, keyboard and screen-reader navigation, offline reopening after first cache, coach voice and fallback, and match-note share. Get client sign-off on scope, playbook and costs before setting a public launch date.

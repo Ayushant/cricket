@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {coachReply,handleApi} from '../tools/coach-api.mjs';
+
+test('Hinglish reply uses the same Roman text for display and the sampled voice',()=>{
+ const reply=coachReply('{"displayText":"Yorker short pad rahi hai. Target kahan rakha?","speechText":"Yorker छोटी पड़ रही है। Target कहाँ रखा?"}','hi');
+ assert.equal(reply.text,'Yorker short pad rahi hai. Target kahan rakha?');
+ assert.equal(reply.speechText,reply.text);
+ assert.equal(coachReply('Try a steady run-up. Where did it land?','en').speechText,'Try a steady run-up. Where did it land?');
+ assert.equal(coachReply('Towel try kiya? Release point aage lao. Ball ab kahan girti hai?','hi').text,'Release point aage lao. Ball ab kahan girti hai?');
+});
+
+test('urgent injury advice is handled before an AI request',async t=>{
+ const oldKey=process.env.OPENROUTER_API_KEY,oldFetch=globalThis.fetch;
+ t.after(()=>{globalThis.fetch=oldFetch;if(oldKey===undefined)delete process.env.OPENROUTER_API_KEY;else process.env.OPENROUTER_API_KEY=oldKey;});
+ process.env.OPENROUTER_API_KEY='test-server-secret';
+ let calls=0;globalThis.fetch=async()=>{calls++;throw Error('Provider should not be called');};
+ for(const input of [{message:'I have a concussion',profile:{age:'adult',ball:'tennis'}}]){
+  const req={method:'POST',headers:{},async *[Symbol.asyncIterator](){yield Buffer.from(JSON.stringify(input));}};
+  const res={status:0,payload:'',writeHead(status){this.status=status;},end(value){this.payload=value;}};
+  await handleApi(req,res,new URL('http://localhost/api/coach'));
+  assert.equal(res.status,200);
+  assert.ok(JSON.parse(res.payload).text);
+ }
+ assert.equal(calls,0);
+});
+
+test('child asking about yorker pace gets a specific answer with leather-ball safety',async t=>{
+ const oldKey=process.env.OPENROUTER_API_KEY,oldFetch=globalThis.fetch;
+ t.after(()=>{globalThis.fetch=oldFetch;if(oldKey===undefined)delete process.env.OPENROUTER_API_KEY;else process.env.OPENROUTER_API_KEY=oldKey;});
+ process.env.OPENROUTER_API_KEY='test-server-secret';
+ let sent,calls=0;
+ globalThis.fetch=async(_url,options)=>{calls++;sent=JSON.parse(options.body);const displayText='Pehle towel target par chhe yorker comfortable pace se daalo; jab length stable ho tab dheere pace badhao. Tumhari ball short girti hai ya full toss banti hai?';return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({displayText,speechText:displayText})}}]}));};
+ const req={method:'POST',headers:{},async *[Symbol.asyncIterator](){yield Buffer.from(JSON.stringify({message:'Bowling speed main kaise fast karun aur yorker ball pe kaise focus karun?',profile:{age:'kid',ball:'leather',lang:'hi'}}));}};
+ const res={status:0,payload:'',writeHead(status){this.status=status;},end(value){this.payload=value;}};
+ await handleApi(req,res,new URL('http://localhost/api/coach'));
+ const reply=JSON.parse(res.payload);
+ assert.equal(res.status,200);assert.equal(calls,1);
+ assert.equal(JSON.parse(sent.messages[1].content).message.includes('yorker'),true);
+ assert.match(reply.text,/adult coach.*protective gear/);
+ assert.match(reply.text,/towel target.*pace/);
+ assert.doesNotMatch(reply.text,/Abhi tum kis skill/);
+ assert.equal(reply.speechText,reply.text);
+});
+
+test('coach receives recent player words and replies as conversation context',async t=>{
+ const oldKey=process.env.OPENROUTER_API_KEY,oldFetch=globalThis.fetch;
+ t.after(()=>{globalThis.fetch=oldFetch;if(oldKey===undefined)delete process.env.OPENROUTER_API_KEY;else process.env.OPENROUTER_API_KEY=oldKey;});
+ process.env.OPENROUTER_API_KEY='test-server-secret';
+ let sent;
+ globalThis.fetch=async(_url,options)=>{sent=JSON.parse(options.body);return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({displayText:'Full toss ban rahi hai toh release point thoda peeche lao. Ab ball kahan gir rahi hai?',speechText:'Full toss ban rahi hai toh release point thoda peeche lao. Ab ball kahan gir rahi hai?'})}}]}));};
+ const req={method:'POST',headers:{},async *[Symbol.asyncIterator](){yield Buffer.from(JSON.stringify({message:'Towel lagaya but now full toss hai',profile:{age:'adult',ball:'tennis',lang:'hi'},conversation:[{player:'Yorker short padti hai',coach:'Towel ko target banao. Kitni ball paas gayi?'},{player:'Towel lagaya',coach:'Release point check karo. Ab kya ho raha hai?'}]}));}};
+ const res={status:0,payload:'',writeHead(status){this.status=status;},end(value){this.payload=value;}};
+ await handleApi(req,res,new URL('http://localhost/api/coach'));
+ assert.equal(res.status,200);
+ assert.equal(sent.messages[1].content.includes('Towel lagaya but now full toss hai'),true);
+ assert.equal(JSON.parse(sent.messages[1].content).conversation.length,2);
+ assert.match(JSON.parse(res.payload).text,/Full toss/);
+});
+
+test('coach retries when it asks the same question again',async t=>{
+ const oldKey=process.env.OPENROUTER_API_KEY,oldFetch=globalThis.fetch;
+ t.after(()=>{globalThis.fetch=oldFetch;if(oldKey===undefined)delete process.env.OPENROUTER_API_KEY;else process.env.OPENROUTER_API_KEY=oldKey;});
+ process.env.OPENROUTER_API_KEY='test-server-secret';
+ let calls=0;
+ globalThis.fetch=async()=>{calls++;const displayText=calls===1?'Use a towel as target. How many landed near it?':'Since it became a full toss, shorten your release slightly. Where does the next ball land?';return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({displayText,speechText:displayText})}}]}));};
+ const req={method:'POST',headers:{},async *[Symbol.asyncIterator](){yield Buffer.from(JSON.stringify({message:'It is now a full toss',previousReply:'Keep the run-up steady. How many landed near it?'}));}};
+ const res={status:0,payload:'',writeHead(status){this.status=status;},end(value){this.payload=value;}};
+ await handleApi(req,res,new URL('http://localhost/api/coach'));
+ assert.equal(calls,2);
+ assert.equal(res.status,200);
+ assert.match(JSON.parse(res.payload).text,/full toss/);
+});
+
+test('speech uses the existing Gemini key when OpenRouter cannot fund TTS',async t=>{
+ const saved={openrouter:process.env.OPENROUTER_API_KEY,gemini:process.env.GEMINI_API_KEY,fetch:globalThis.fetch};
+ t.after(()=>{globalThis.fetch=saved.fetch;for(const [name,value] of [['OPENROUTER_API_KEY',saved.openrouter],['GEMINI_API_KEY',saved.gemini]]){if(value===undefined)delete process.env[name];else process.env[name]=value;}});
+ process.env.OPENROUTER_API_KEY='test-openrouter-key';process.env.GEMINI_API_KEY='test-gemini-key';
+ const wav=Buffer.alloc(44);wav.write('RIFF');wav.write('WAVE',8);
+ const calls=[];
+ globalThis.fetch=async(url)=>{calls.push(String(url));return String(url).includes('openrouter.ai')?new Response(JSON.stringify({error:{message:'credits'}}),{status:402}):new Response(JSON.stringify({steps:[{content:[{type:'audio',data:wav.toString('base64')}]}]}));};
+ const req={method:'POST',headers:{},async *[Symbol.asyncIterator](){yield Buffer.from(JSON.stringify({text:'Bowl fuller.',language:'en'}));}};
+ const res={status:0,payload:null,writeHead(status,headers){this.status=status;this.headers=headers;},end(value){this.payload=value;}};
+ await handleApi(req,res,new URL('http://localhost/api/speak'));
+ assert.equal(res.status,200);
+ assert.equal(res.headers['Content-Type'],'audio/wav');
+ assert.deepEqual(calls.map(url=>new URL(url).hostname),['openrouter.ai','generativelanguage.googleapis.com']);
+ assert.equal(res.payload.toString('ascii',0,4),'RIFF');
+});
