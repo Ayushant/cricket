@@ -1,4 +1,5 @@
 import {COACH_SYSTEM_PROMPT} from './coach-prompt.mjs';
+import {COACH_VOICE,coachVoiceStyle} from './coach-voice.mjs';
 import {authEnabled,authRequired,consumeQuota,quotaStatus} from './ai-quota.mjs';
 import {openRouterEnabled,openRouterCoach,openRouterTranscribe,openRouterSpeak} from './openrouter.mjs';
 
@@ -62,8 +63,7 @@ async function geminiTranscribe(encoded,mime){
  return interactionText(result);
 }
 async function geminiSpeak(text,language){
- const style=language==='hi'?'One adult male Indian cricket coach, warm and grounded. Natural conversational Hinglish, not a formal announcement. Clear cricket terms, relaxed pace, and short pauses.':'One adult male Indian cricket coach, warm and grounded. Natural conversational Indian English, not a formal announcement. Clear cricket terms, relaxed pace, and short pauses.';
- const payload={model:process.env.GEMINI_TTS_MODEL||'gemini-3.8-flash-tts',input:[{type:'user_input',content:[{type:'text',text,annotations:[{type:'speech_metadata',style}]}]}],response_format:{type:'audio'},generation_config:{speech_config:[{voice:process.env.GEMINI_TTS_VOICE||'Charon'}]}};
+ const payload={model:process.env.GEMINI_TTS_MODEL||'gemini-3.8-flash-tts',input:[{type:'user_input',content:[{type:'text',text,annotations:[{type:'speech_metadata',style:coachVoiceStyle(language)}]}]}],response_format:{type:'audio'},generation_config:{speech_config:[{voice:process.env.GEMINI_TTS_VOICE||COACH_VOICE}]}};
  let result;
  try{result=await gemini('interactions',payload);}catch(err){if(err.status!==429||process.env.GEMINI_TTS_MODEL)throw err;result=await gemini('interactions',{...payload,model:'gemini-3.8-flash-lite-tts'});}
  const audio=result.steps?.flatMap(step=>step.content||[]).filter(part=>part.type==='audio'&&part.data).at(-1);

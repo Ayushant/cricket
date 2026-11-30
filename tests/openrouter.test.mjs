@@ -24,7 +24,8 @@ test('OpenRouter routes coaching, transcription and speech with a server-only ke
  assert.ok(requests.every(req=>req.headers.Authorization==='Bearer test-server-secret'));
  assert.equal(requests[1].body.input_audio.format,'wav');
  assert.equal(requests[2].body.response_format,'wav');
- assert.equal(requests[2].body.voice,'Charon');
+ assert.equal(requests[2].body.voice,'Puck');
+ assert.match(requests[2].body.instructions,/vary the emphasis.*real curiosity/);
  assert.ok(!JSON.stringify(requests.map(req=>req.body)).includes('test-server-secret'));
 });
 

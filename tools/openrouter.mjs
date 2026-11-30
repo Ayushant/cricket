@@ -1,4 +1,5 @@
 import {COACH_SYSTEM_PROMPT} from './coach-prompt.mjs';
+import {COACH_VOICE,coachVoiceStyle} from './coach-voice.mjs';
 
 export const OPENROUTER_MODELS=Object.freeze({coach:'google/gemini-3.5-flash-lite',transcribe:'google/gemini-3.5-transcribe',speak:'google/gemini-3.8-flash-tts'});
 export const openRouterEnabled=()=>!!process.env.OPENROUTER_API_KEY;
@@ -33,8 +34,7 @@ export async function openRouterTranscribe(encoded,mime){
 }
 
 export async function openRouterSpeak(text,language){
- const instructions=language==='hi'?'One adult male Indian cricket coach, warm and grounded. Natural conversational Hinglish, not a formal announcement. Clear cricket terms, relaxed pace, and short pauses.':'One adult male Indian cricket coach, warm and grounded. Natural conversational Indian English, not a formal announcement. Clear cricket terms, relaxed pace, and short pauses.';
- const response=await request('audio/speech',{model:OPENROUTER_MODELS.speak,input:text,voice:'Charon',instructions,response_format:'wav'},30000);
+ const response=await request('audio/speech',{model:OPENROUTER_MODELS.speak,input:text,voice:COACH_VOICE,instructions:coachVoiceStyle(language),response_format:'wav'},30000);
  const length=Number(response.headers.get('content-length')||0);
  if(length>2_000_000)throw Error('Voice response too large');
  const audio=Buffer.from(await response.arrayBuffer());

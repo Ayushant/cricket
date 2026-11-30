@@ -78,7 +78,8 @@ test('speech uses the existing Gemini key when OpenRouter cannot fund TTS',async
  process.env.OPENROUTER_API_KEY='test-openrouter-key';process.env.GEMINI_API_KEY='test-gemini-key';
  const wav=Buffer.alloc(44);wav.write('RIFF');wav.write('WAVE',8);
  const calls=[];
- globalThis.fetch=async(url)=>{calls.push(String(url));return String(url).includes('openrouter.ai')?new Response(JSON.stringify({error:{message:'credits'}}),{status:402}):new Response(JSON.stringify({steps:[{content:[{type:'audio',data:wav.toString('base64')}]}]}));};
+ let geminiPayload;
+ globalThis.fetch=async(url,options)=>{calls.push(String(url));if(String(url).includes('openrouter.ai'))return new Response(JSON.stringify({error:{message:'credits'}}),{status:402});geminiPayload=JSON.parse(options.body);return new Response(JSON.stringify({steps:[{content:[{type:'audio',data:wav.toString('base64')}]}]}));};
  const req={method:'POST',headers:{},async *[Symbol.asyncIterator](){yield Buffer.from(JSON.stringify({text:'Bowl fuller.',language:'en'}));}};
  const res={status:0,payload:null,writeHead(status,headers){this.status=status;this.headers=headers;},end(value){this.payload=value;}};
  await handleApi(req,res,new URL('http://localhost/api/speak'));
@@ -86,4 +87,6 @@ test('speech uses the existing Gemini key when OpenRouter cannot fund TTS',async
  assert.equal(res.headers['Content-Type'],'audio/wav');
  assert.deepEqual(calls.map(url=>new URL(url).hostname),['openrouter.ai','generativelanguage.googleapis.com']);
  assert.equal(res.payload.toString('ascii',0,4),'RIFF');
+ assert.equal(geminiPayload.generation_config.speech_config[0].voice,'Puck');
+ assert.match(geminiPayload.input[0].content[0].annotations[0].style,/vary the emphasis.*real curiosity/);
 });
