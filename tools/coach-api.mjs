@@ -1,6 +1,6 @@
 import {COACH_SYSTEM_PROMPT} from './coach-prompt.mjs';
 import {COACH_VOICE,coachVoiceStyle} from './coach-voice.mjs';
-import {authEnabled,authRequired,consumeQuota,quotaStatus} from './ai-quota.mjs';
+import {authEnabled,authRequired,checkQuota,consumeQuota,quotaStatus} from './ai-quota.mjs';
 import {openRouterEnabled,openRouterCoach,openRouterTranscribe,openRouterSpeak} from './openrouter.mjs';
 
 const openaiKey=()=>process.env.OPENAI_API_KEY;
@@ -18,7 +18,7 @@ async function api(path,options){
 }
 async function gemini(path,payload){
  const response=await fetch('https://generativelanguage.googleapis.com/v1beta/'+path,{method:'POST',headers:{'x-goog-api-key':geminiKey(),'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(45000)});
- if(!response.ok){const detail=await response.json().catch(()=>({}));throw Object.assign(Error(`Gemini service returned ${response.status}: ${String(detail.error?.message||'Unknown provider error').slice(0,240)}`),{status:response.status});}
+ if(!response.ok){const detail=await response.json().catch(()=>({}));throw Object.assign(Error(`Gemini service returned ${response.status}: ${String(detail.error?.message||'Unknown provider error').slice(0,240)}`),{status:response.status===429?503:response.status,providerStatus:response.status});}
  return response.json();
 }
 const interactionText=result=>String(result.output_text||result.steps?.flatMap(step=>step.content||[]).filter(part=>part.type==='text').map(part=>part.text).join(' ')||'').trim();
@@ -67,7 +67,7 @@ async function geminiTranscribe(encoded,mime){
 async function geminiSpeak(text,language){
  const payload={model:process.env.GEMINI_TTS_MODEL||'gemini-3.8-flash-tts',input:[{type:'user_input',content:[{type:'text',text,annotations:[{type:'speech_metadata',style:coachVoiceStyle(language)}]}]}],response_format:{type:'audio'},generation_config:{speech_config:[{voice:process.env.GEMINI_TTS_VOICE||COACH_VOICE}]}};
  let result;
- try{result=await gemini('interactions',payload);}catch(err){if(err.status!==429||process.env.GEMINI_TTS_MODEL)throw err;result=await gemini('interactions',{...payload,model:'gemini-3.8-flash-lite-tts'});}
+ try{result=await gemini('interactions',payload);}catch(err){if(err.providerStatus!==429||process.env.GEMINI_TTS_MODEL)throw err;result=await gemini('interactions',{...payload,model:'gemini-3.8-flash-lite-tts'});}
  const audio=result.steps?.flatMap(step=>step.content||[]).filter(part=>part.type==='audio'&&part.data).at(-1);
  if(!audio)throw Error('Gemini returned no audio');
  return Buffer.from(audio.data,'base64');
@@ -91,18 +91,19 @@ export async function handleApi(req,res,url){
    if(!(openRouterEnabled()||geminiKey())){json(res,503,{error:'AI voice is not configured.'});return true;}
    const text=String(input.text||'').trim().slice(0,600);
    if(!text){json(res,400,{error:'Text is required.'});return true;}
-   if(authEnabled())await consumeQuota(req,'speak');
+   if(authEnabled())await checkQuota(req,'speak');
    const language=input.language==='hi'?'hi':'en';
    let audio,voiceProvider;
    if(openRouterEnabled()){
     try{audio=await openRouterSpeak(text,language);voiceProvider='openrouter';}catch(err){if(err.providerStatus!==402||!geminiKey())throw err;audio=await geminiSpeak(text,language);voiceProvider='gemini';}
    }else {audio=await geminiSpeak(text,language);voiceProvider='gemini';}
+   if(authEnabled())await consumeQuota(req,'speak');
    res.writeHead(200,{'Content-Type':'audio/wav','Content-Length':audio.length,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Voice-Provider':voiceProvider});res.end(audio);return true;
   }
   if(url.pathname==='/api/coach'){
    const message=String(input.message||'').trim().slice(0,500);
    if(!message){json(res,400,{error:'A message is required.'});return true;}
-   const quota=authEnabled()?await consumeQuota(req,'coach'):null;
+   if(authEnabled())await checkQuota(req,'coach');
    const p=input.profile||{};
    const conversation=(Array.isArray(input.conversation)?input.conversation:[]).slice(-4).map(turn=>({player:String(turn?.player||'').slice(0,250),coach:String(turn?.coach||'').slice(0,600)})).filter(turn=>turn.player&&turn.coach);
    const statedBall=/\b(leather|season[ -]?ball|red[ -]?ball)\b/i.test(message)?'leather':/\b(tennis|soft[ -]?ball|tape[ -]?ball)\b/i.test(message)?'tennis':null;
@@ -110,7 +111,7 @@ export async function handleApi(req,res,url){
    const previousQuestions=[context.previousReply,...conversation.map(turn=>turn.coach)].filter(Boolean).map(text=>text.match(/[^.!?]*\?\s*$/)?.[0]?.trim()).filter(Boolean);
    context.askedQuestions=[...new Set(previousQuestions)];
    const safety=safetyReply(context);
-   if(safety){json(res,200,{...safety,...(quota?{remainingToday:quota.remaining,dailyLimit:quota.limit}:{})});return true;}
+   if(safety){json(res,200,safety);return true;}
    const generate=async(nextContext)=>{
     if(openRouterEnabled())return {text:(await openRouterCoach(nextContext)).text,provider:'openrouter'};
     if(geminiKey())return {text:await geminiCoach(nextContext),provider:'gemini'};
@@ -130,6 +131,7 @@ export async function handleApi(req,res,url){
    }
    if(repeatedCoachReply(reply,context))throw Object.assign(Error('Coach repeated an earlier reply. Please try again.'),{status:503});
    if(!reply.text)throw Error('AI returned no coaching text');
+   const quota=authEnabled()?await consumeQuota(req,'coach'):null;
    json(res,200,{...withLeatherSafety(reply,context),source:generated.provider,...(quota?{remainingToday:quota.remaining,dailyLimit:quota.limit}: {})});return true;
   }
   const mime=String(input.mime||'');
@@ -137,11 +139,14 @@ export async function handleApi(req,res,url){
   if(!/^(audio\/webm|audio\/ogg|audio\/mp4|audio\/mpeg|audio\/wav)(;|$)/.test(mime)||encoded.length>2_000_000||!encoded){json(res,400,{error:'Unsupported or oversized recording.'});return true;}
   const bytes=Buffer.from(encoded,'base64');
   if(bytes.length>1_500_000){json(res,413,{error:'Recording is too large.'});return true;}
-  if(authEnabled())await consumeQuota(req,'transcribe');
+  if(authEnabled())await checkQuota(req,'transcribe');
   let text;
   if(openRouterEnabled())text=(await openRouterTranscribe(encoded,mime)).text;
   else if(geminiKey())text=await geminiTranscribe(encoded,mime);
   else {const extension=mime.includes('webm')?'webm':mime.includes('ogg')?'ogg':mime.includes('mp4')?'mp4':mime.includes('wav')?'wav':'mp3';const form=new FormData();form.append('model','gpt-transcribe');form.append('file',new Blob([bytes],{type:mime}),`voice.${extension}`);const transcript=await api('audio/transcriptions',{method:'POST',body:form});text=transcript.text;}
-  json(res,200,{text:String(text||'').trim().slice(0,500)});return true;
- }catch(err){console.error('[coach-api]',url.pathname,err.message);const status=err.status|| (err.message==='Request too large'?413:502);json(res,status,{error:[401,429,503,413].includes(status)?err.message:'AI request failed. Please try again.',...(status===429?{remainingToday:0,dailyLimit:err.limit,resetAt:err.resetAt}:{})});return true;}
+  const transcript=String(text||'').trim().slice(0,500);
+  if(!transcript)throw Object.assign(Error('No speech heard. Please try again.'),{status:503});
+  if(authEnabled())await consumeQuota(req,'transcribe');
+  json(res,200,{text:transcript});return true;
+ }catch(err){console.error('[coach-api]',url.pathname,err.message);const status=err.status|| (err.message==='Request too large'?413:502);json(res,status,{error:err.providerStatus?'AI service unavailable. Please try again.':[401,429,503,413].includes(status)?err.message:'AI request failed. Please try again.',...(status===429?{remainingToday:0,dailyLimit:err.limit,resetAt:err.resetAt}:{})});return true;}
 }

@@ -34,3 +34,9 @@ export async function quotaStatus(req){
  const row=rows?.[0]||{};
  return {coach:{limit:50,remaining:Math.max(0,50-(row.coach_count||0))},transcribe:{limit:60,remaining:Math.max(0,60-(row.transcribe_count||0))},speak:{limit:100,remaining:Math.max(0,100-(row.speak_count||0))},resetAt:new Date(Date.parse(today+'T00:00:00.000Z')+86400000).toISOString()};
 }
+export async function checkQuota(req,kind){
+ const quota=await quotaStatus(req);
+ const allowance=quota[kind];
+ if(!allowance||allowance.remaining<=0)throw Object.assign(Error('Daily AI limit reached'),{status:429,limit:allowance?.limit||0,remaining:0,resetAt:quota.resetAt});
+ return allowance;
+}
