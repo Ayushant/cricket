@@ -12,17 +12,17 @@ const button=(label,action,{style='btn',value='',end='',start='',disabled=false,
 const modes=[['fix','Fix a problem','One change you can feel','target'],['plan','Make a practice plan','Get a focused nets routine','chart'],['match','Pre-match prep','Walk in with a game plan','bolt']];
 let data=model.restore(localStorage), screen=data.trial&&data.profile?'home':data.entered?(data.profile?'trial':'setup'):'welcome';
 let installEvent=null, audio=null, audioContext=null, audioSource=null, recognition=null, recorder=null, recordStream=null, recordTimer=null, stopped=false, dialog=null, profileEdit=false, voiceToken=0, checkoutPending=false, audioState='idle', memoInput='', toastTimer, aiEnabled=false, voiceEnabled=false;
-let aiRemaining=null,aiVoiceRemaining=null,voiceResetAt=null;
+let aiRemaining=null,aiVoiceRemaining=null,voiceResetAt=null,configLoaded=false;
 const speechCache=new Map();
-fetch('/api/config').then(r=>r.ok?r.json():null).then(async c=>{
+const configReady=fetch('/api/config',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Coach configuration unavailable');return r.json()}).then(async c=>{
  aiEnabled=!!c?.aiEnabled;voiceEnabled=!!c?.voiceEnabled;
  await initAuth(c);if(signedIn()&&await refreshProfile()){
   if(!data.trial)persist({...data,trial:true});
   screen=data.profile?'home':'setup';
   await loadQuota();
  }
- render();
-}).catch(()=>{});
+ configLoaded=true;render();
+}).catch(()=>{configLoaded=false;status('Could not connect to the AI coach. Check your connection and reload.');});
 async function loadQuota(){
  if(!signedIn())return;
  try{const response=await fetch('/api/quota',{headers:await apiHeaders()});if(response.ok){const quota=await response.json();aiRemaining=quota.coach.remaining;aiVoiceRemaining=quota.speak?.remaining??null;voiceResetAt=quota.resetAt||null;render();}}
@@ -184,8 +184,12 @@ function start(mode){
 function resume(){if(!data.active){start('fix');return}nav('coach');voice(focusKey());}
 async function submit(text){
  if(!data.active||stopped||!text.trim()||data.active.turn>=5||!liveCredits())return;
- if(authConfigured()&&!signedIn()){openDialog({type:'signin'});return;}
- stopped=true;stopDictation();stopVoice();phase('thinking');
+ stopped=true;
+ await configReady;
+ if(!configLoaded){stopped=false;status('Could not connect to the AI coach. Reload and try again.');return;}
+ if(authConfigured()&&!aiEnabled){stopped=false;status('AI coach is not configured on the server. Please try again later.');return;}
+ if(authConfigured()&&!signedIn()){stopped=false;openDialog({type:'signin'});return;}
+ stopDictation();stopVoice();phase('thinking');
  let ball=data.active.ball;
  if(/\b(tennis|tape.ball)\b/i.test(text))ball='tennis';
  if(/\b(leather|season.ball|red.ball)\b/i.test(text))ball='leather';
@@ -195,7 +199,10 @@ async function submit(text){
  const previousFocus=data.active.turn?data.active.key:data.history[0]?.key||data.active.key;
  let aiText='',speechText='';
  if(aiEnabled){try{const response=await fetch('/api/coach',{method:'POST',headers:await apiHeaders(),body:JSON.stringify({message:text,profile:profile(),mode:data.active.mode,previousFocus,previousReply,conversation})});if(response.ok){const result=await response.json();aiText=result.text||'';speechText=result.speechText||'';if(Number.isInteger(result.remainingToday))aiRemaining=result.remainingToday;}else {if(response.status===429){aiRemaining=0;status('Daily AI limit reached. Try again tomorrow.');render();}else if(response.status===401)status('Sign in again to continue.');else status('AI coach unavailable. Please try again.');if(authConfigured()){stopped=false;phase('idle');return;}}}catch{status('AI coach unavailable. Please try again.');if(authConfigured()){stopped=false;phase('idle');return;}}}
- if(aiText.trim().toLowerCase()===previousReply.trim().toLowerCase())aiText='';
+ if(aiText&&aiText.trim().toLowerCase()===previousReply.trim().toLowerCase()){
+  if(authConfigured()){stopped=false;phase('idle');status('Coach repeated the last reply. Please try again.');return;}
+  aiText='';
+ }
  setTimeout(()=>{
    stopped=false;
    if(screen!=='coach'||data.active?.id!==id)return;

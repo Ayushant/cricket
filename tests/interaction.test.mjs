@@ -4,7 +4,9 @@ import {setTimeout as wait} from 'node:timers/promises';
 import {spawn} from 'node:child_process';
 import {createServer} from 'node:net';
 
-test('Complete interactive journey through real app event handlers (DOM harness)',async()=>{
+test('Complete interactive journey through real app event handlers (DOM harness)',async t=>{
+ const savedFetch=globalThis.fetch;
+ t.after(()=>{globalThis.fetch=savedFetch;});
  const handlers={}, storage=new Map(), clips=[], shared=[], downloaded=[];
  let html='', field={value:'',focus(){},setAttribute(){},scrollIntoView(){}};
  const el={set innerHTML(h){html=h},get innerHTML(){return html},focus(){}};
@@ -12,7 +14,7 @@ test('Complete interactive journey through real app event handlers (DOM harness)
  const node=()=>({focus(){},setAttribute(){},scrollIntoView(){},dataset:{},lastElementChild:{},textContent:'',disabled:false});
  const ctx=new Proxy({measureText:(s)=>({width:s.length*13})},{get:(x,k)=>x[k]??(()=>{})});
  for(const [key,value] of Object.entries({
-  isSecureContext:true,localStorage:{getItem:(k)=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},
+  isSecureContext:true,fetch:async()=>new Response(JSON.stringify({aiEnabled:false,voiceEnabled:false,authEnabled:false,googleAuthEnabled:false})),localStorage:{getItem:(k)=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},
   document:{querySelector:(q)=>q==='#app'?el:q==='#entry'?field:node(),querySelectorAll:()=>[],addEventListener:(k,v)=>handlers[k]=v,
    createElement:(tag)=>tag==='canvas'?{getContext:()=>ctx,toDataURL:()=>'data:image/png;base64,abc'}:{click(){downloaded.push(this.download)}}},
   cancelAnimationFrame(){},Audio:class{constructor(url){this.url=url;this.events={};clips.push(url);}addEventListener(k,f){this.events[k]=f;}pause(){}play(){this.events.playing?.();return Promise.resolve();}},

@@ -1,6 +1,5 @@
 import {COACH_SYSTEM_PROMPT} from './coach-prompt.mjs';
 import {COACH_VOICE,coachVoiceStyle} from './coach-voice.mjs';
-import {chooseLesson,localReply} from '../public/coach-data.js';
 import {authEnabled,authRequired,consumeQuota,quotaStatus} from './ai-quota.mjs';
 import {openRouterEnabled,openRouterCoach,openRouterTranscribe,openRouterSpeak} from './openrouter.mjs';
 
@@ -94,11 +93,11 @@ export async function handleApi(req,res,url){
    if(!text){json(res,400,{error:'Text is required.'});return true;}
    if(authEnabled())await consumeQuota(req,'speak');
    const language=input.language==='hi'?'hi':'en';
-   let audio;
+   let audio,voiceProvider;
    if(openRouterEnabled()){
-    try{audio=await openRouterSpeak(text,language);}catch(err){if(err.providerStatus!==402||!geminiKey())throw err;audio=await geminiSpeak(text,language);}
-   }else audio=await geminiSpeak(text,language);
-   res.writeHead(200,{'Content-Type':'audio/wav','Content-Length':audio.length,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(audio);return true;
+    try{audio=await openRouterSpeak(text,language);voiceProvider='openrouter';}catch(err){if(err.providerStatus!==402||!geminiKey())throw err;audio=await geminiSpeak(text,language);voiceProvider='gemini';}
+   }else {audio=await geminiSpeak(text,language);voiceProvider='gemini';}
+   res.writeHead(200,{'Content-Type':'audio/wav','Content-Length':audio.length,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Voice-Provider':voiceProvider});res.end(audio);return true;
   }
   if(url.pathname==='/api/coach'){
    const message=String(input.message||'').trim().slice(0,500);
@@ -113,27 +112,25 @@ export async function handleApi(req,res,url){
    const safety=safetyReply(context);
    if(safety){json(res,200,{...safety,...(quota?{remainingToday:quota.remaining,dailyLimit:quota.limit}:{})});return true;}
    const generate=async(nextContext)=>{
-    if(openRouterEnabled())return (await openRouterCoach(nextContext)).text;
-    if(geminiKey())return geminiCoach(nextContext);
+    if(openRouterEnabled())return {text:(await openRouterCoach(nextContext)).text,provider:'openrouter'};
+    if(geminiKey())return {text:await geminiCoach(nextContext),provider:'gemini'};
     const answer=await api('responses',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:process.env.OPENAI_MODEL||'gpt-4.1-mini',instructions:COACH_SYSTEM_PROMPT,input:JSON.stringify(nextContext),max_output_tokens:350,store:false})});
-    return answer.output?.flatMap(item=>item.content||[]).filter(part=>part.type==='output_text').map(part=>part.text).join(' ').trim();
+    return {text:answer.output?.flatMap(item=>item.content||[]).filter(part=>part.type==='output_text').map(part=>part.text).join(' ').trim(),provider:'openai'};
    };
-   let reply=coachReply(await generate(context),context.language);
+   let generated=await generate(context);
+   let reply=coachReply(generated.text,context.language);
    if(repeatedCoachReply(reply,context)){
     const rejectedReply=reply.text;
-    reply=coachReply(await generate({...context,rejectedReply,retryInstruction:'This reply repeated an earlier cue or question. Respond to the current player message with a new concrete drill adjustment and a different diagnostic question.'}),context.language);
+    generated=await generate({...context,rejectedReply,retryInstruction:'This reply repeated an earlier cue or question. Respond to the current player message with a new concrete drill adjustment and a different diagnostic question.'});
+    reply=coachReply(generated.text,context.language);
    }
-   if(repeatedCoachReply(reply,context)){
-    const key=chooseLesson(message,{ball:context.ball},context.mode,context.previousFocus,context.ball);
-    const priorKeys=conversation.map(turn=>chooseLesson(turn.player,{ball:context.ball},context.mode,context.previousFocus,context.ball));
-    for(let attempt=1;attempt<=4;attempt++){
-     const candidate=coachReply(localReply(key,context.language,message,[...priorKeys,...Array(attempt).fill(key)]),context.language);
-     if(!repeatedCoachReply(candidate,context)){reply=candidate;break;}
-    }
+   if(repeatedCoachReply(reply,context)&&generated.provider==='openrouter'&&geminiKey()){
+    generated={text:await geminiCoach({...context,rejectedReply:reply.text,retryInstruction:'Give a new coaching step and a different question. The earlier response repeated the conversation.'}),provider:'gemini'};
+    reply=coachReply(generated.text,context.language);
    }
    if(repeatedCoachReply(reply,context))throw Object.assign(Error('Coach repeated an earlier reply. Please try again.'),{status:503});
    if(!reply.text)throw Error('AI returned no coaching text');
-   json(res,200,{...withLeatherSafety(reply,context),...(quota?{remainingToday:quota.remaining,dailyLimit:quota.limit}: {})});return true;
+   json(res,200,{...withLeatherSafety(reply,context),source:generated.provider,...(quota?{remainingToday:quota.remaining,dailyLimit:quota.limit}: {})});return true;
   }
   const mime=String(input.mime||'');
   const encoded=String(input.audio||'');
