@@ -72,6 +72,34 @@ test('coach retries when it asks the same question again',async t=>{
  assert.match(JSON.parse(res.payload).text,/full toss/);
 });
 
+test('coach catches a paraphrased question and gives the model prior questions',async t=>{
+ const oldKey=process.env.OPENROUTER_API_KEY,oldFetch=globalThis.fetch;
+ t.after(()=>{globalThis.fetch=oldFetch;if(oldKey===undefined)delete process.env.OPENROUTER_API_KEY;else process.env.OPENROUTER_API_KEY=oldKey;});
+ process.env.OPENROUTER_API_KEY='test-server-secret';
+ const requests=[];
+ globalThis.fetch=async(_url,options)=>{requests.push(JSON.parse(options.body));const displayText=requests.length===1?'Aim at a towel. Is your yorker landing short or turning into a full toss?':'Keep the same run-up and move the towel nearer the crease. How many of the next six hit it?';return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({displayText})}}]}));};
+ const req={method:'POST',headers:{},async *[Symbol.asyncIterator](){yield Buffer.from(JSON.stringify({message:'My yorker is still short',previousReply:'Keep the run-up steady. Does your yorker land short or turn into a full toss?'}));}};
+ const res={status:0,payload:'',writeHead(status){this.status=status;},end(value){this.payload=value;}};
+ await handleApi(req,res,new URL('http://localhost/api/coach'));
+ assert.equal(res.status,200);assert.equal(requests.length,2);
+ assert.match(JSON.parse(requests[0].messages[1].content).askedQuestions[0],/land short/);
+ assert.match(JSON.parse(res.payload).text,/next six/);
+});
+
+test('coach uses a fresh local step when both AI attempts repeat',async t=>{
+ const oldKey=process.env.OPENROUTER_API_KEY,oldFetch=globalThis.fetch;
+ t.after(()=>{globalThis.fetch=oldFetch;if(oldKey===undefined)delete process.env.OPENROUTER_API_KEY;else process.env.OPENROUTER_API_KEY=oldKey;});
+ process.env.OPENROUTER_API_KEY='test-server-secret';
+ let calls=0;
+ globalThis.fetch=async()=>{calls++;return new Response(JSON.stringify({choices:[{message:{content:'{"displayText":"Towel ko target banao. Agli chhe ball mein kitni towel par lagi?"}'}}]}));};
+ const req={method:'POST',headers:{},async *[Symbol.asyncIterator](){yield Buffer.from(JSON.stringify({message:'Yorker short padti hai',profile:{lang:'hi',ball:'tennis'},previousReply:'Towel ko target banao. Agli chhe ball mein kitni towel par lagi?'}));}};
+ const res={status:0,payload:'',writeHead(status){this.status=status;},end(value){this.payload=value;}};
+ await handleApi(req,res,new URL('http://localhost/api/coach'));
+ assert.equal(res.status,200);assert.equal(calls,2);
+ assert.doesNotMatch(JSON.parse(res.payload).text,/kitni towel par lagi/);
+ assert.match(JSON.parse(res.payload).text,/Agli ball par try/);
+});
+
 test('speech uses the existing Gemini key when OpenRouter cannot fund TTS',async t=>{
  const saved={openrouter:process.env.OPENROUTER_API_KEY,gemini:process.env.GEMINI_API_KEY,fetch:globalThis.fetch};
  t.after(()=>{globalThis.fetch=saved.fetch;for(const [name,value] of [['OPENROUTER_API_KEY',saved.openrouter],['GEMINI_API_KEY',saved.gemini]]){if(value===undefined)delete process.env[name];else process.env[name]=value;}});

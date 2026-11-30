@@ -1,5 +1,6 @@
 import {COACH_SYSTEM_PROMPT} from './coach-prompt.mjs';
 import {COACH_VOICE,coachVoiceStyle} from './coach-voice.mjs';
+import {chooseLesson,localReply} from '../public/coach-data.js';
 import {authEnabled,authRequired,consumeQuota,quotaStatus} from './ai-quota.mjs';
 import {openRouterEnabled,openRouterCoach,openRouterTranscribe,openRouterSpeak} from './openrouter.mjs';
 
@@ -53,9 +54,11 @@ function withLeatherSafety(reply,context){
 function repeatedCoachReply(reply,context){
  const normalize=value=>String(value||'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
  const earlier=[context.previousReply,...context.conversation.map(turn=>turn.coach)].filter(Boolean);
- const current=normalize(reply.text);
- const question=normalize(reply.text.match(/[^.!?]*\?\s*$/)?.[0]);
- return earlier.some(text=>normalize(text)===current||question&&normalize(text.match(/[^.!?]*\?\s*$/)?.[0])===question);
+ const question=text=>text.match(/[^.!?]*\?\s*$/)?.[0]||'';
+ const cue=text=>text.slice(0,text.length-question(text).length).trim();
+ const words=text=>new Set(normalize(text).split(' ').filter(word=>word.length>2&&!/^(the|and|you|your|did|does|what|where|when|with|from|this|that|have|are|can|will|tum|abhi|kya|hai|hain|aur|mein|par|kar|rahe|rahi|bhi|kaise)$/.test(word)).map(word=>word.length>5&&word.endsWith('ing')?word.slice(0,-3):word.length>4&&word.endsWith('ed')?word.slice(0,-2):word.length>4&&word.endsWith('s')&&!word.endsWith('ss')?word.slice(0,-1):word));
+ const overlap=(a,b,min)=>{const first=words(a),second=words(b);return first.size>=min&&second.size>=min&&[...first].filter(word=>second.has(word)).length/Math.min(first.size,second.size)>=0.7;};
+ return earlier.some(text=>normalize(text)===normalize(reply.text)||overlap(question(reply.text),question(text),2)||overlap(cue(reply.text),cue(text),4));
 }
 async function geminiTranscribe(encoded,mime){
  const model=process.env.GEMINI_TRANSCRIBE_MODEL||'gemini-3.5-transcribe';
@@ -105,6 +108,8 @@ export async function handleApi(req,res,url){
    const conversation=(Array.isArray(input.conversation)?input.conversation:[]).slice(-4).map(turn=>({player:String(turn?.player||'').slice(0,250),coach:String(turn?.coach||'').slice(0,600)})).filter(turn=>turn.player&&turn.coach);
    const statedBall=/\b(leather|season[ -]?ball|red[ -]?ball)\b/i.test(message)?'leather':/\b(tennis|soft[ -]?ball|tape[ -]?ball)\b/i.test(message)?'tennis':null;
    const context={message,language:p.lang==='hi'?'hi':'en',age:['kid','youth','adult'].includes(p.age)?p.age:'adult',skill:['beginner','intermediate','advanced'].includes(p.skill)?p.skill:'beginner',ball:statedBall||(['tennis','leather','both'].includes(p.ball)?p.ball:'both'),mode:['fix','plan','match'].includes(input.mode)?input.mode:'fix',previousFocus:String(input.previousFocus||'').slice(0,60),previousReply:String(input.previousReply||'').slice(0,600),conversation};
+   const previousQuestions=[context.previousReply,...conversation.map(turn=>turn.coach)].filter(Boolean).map(text=>text.match(/[^.!?]*\?\s*$/)?.[0]?.trim()).filter(Boolean);
+   context.askedQuestions=[...new Set(previousQuestions)];
    const safety=safetyReply(context);
    if(safety){json(res,200,{...safety,...(quota?{remainingToday:quota.remaining,dailyLimit:quota.limit}:{})});return true;}
    const generate=async(nextContext)=>{
@@ -114,7 +119,18 @@ export async function handleApi(req,res,url){
     return answer.output?.flatMap(item=>item.content||[]).filter(part=>part.type==='output_text').map(part=>part.text).join(' ').trim();
    };
    let reply=coachReply(await generate(context),context.language);
-   if(repeatedCoachReply(reply,context))reply=coachReply(await generate({...context,retryInstruction:'Your last answer or question repeated an earlier coach turn. Answer the current player message with a different cue and a new question.'}),context.language);
+   if(repeatedCoachReply(reply,context)){
+    const rejectedReply=reply.text;
+    reply=coachReply(await generate({...context,rejectedReply,retryInstruction:'This reply repeated an earlier cue or question. Respond to the current player message with a new concrete drill adjustment and a different diagnostic question.'}),context.language);
+   }
+   if(repeatedCoachReply(reply,context)){
+    const key=chooseLesson(message,{ball:context.ball},context.mode,context.previousFocus,context.ball);
+    const priorKeys=conversation.map(turn=>chooseLesson(turn.player,{ball:context.ball},context.mode,context.previousFocus,context.ball));
+    for(let attempt=1;attempt<=4;attempt++){
+     const candidate=coachReply(localReply(key,context.language,message,[...priorKeys,...Array(attempt).fill(key)]),context.language);
+     if(!repeatedCoachReply(candidate,context)){reply=candidate;break;}
+    }
+   }
    if(repeatedCoachReply(reply,context))throw Object.assign(Error('Coach repeated an earlier reply. Please try again.'),{status:503});
    if(!reply.text)throw Error('AI returned no coaching text');
    json(res,200,{...withLeatherSafety(reply,context),...(quota?{remainingToday:quota.remaining,dailyLimit:quota.limit}: {})});return true;

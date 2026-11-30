@@ -84,7 +84,8 @@ function coach(){let a=data.active;if(!a)return `${heading('LIVE COACHING','Pick
  const remembered=data.history[0]?titleOf(data.history[0].key):'';
  const reply=replyParts(a.replyText||a.aiText||l[ln]),done=a.completedSteps||[];
  const safetyAlreadySaid=/\b(leather.ball|leather ball)\b/i.test(reply.cue)&&/\b(adult|coach|bade)\b/i.test(reply.cue)&&/\b(gear|protective|protection|helmet|pads|gloves)\b/i.test(reply.cue);
- const cue=safetyAlreadySaid?'':playerCue(profile(),key);
+ const repeatedFocus=(a.usedKeys||[]).filter(used=>used===key).length>1;
+ const cue=safetyAlreadySaid||repeatedFocus?'':playerCue(profile(),key);
  const lastPlayerMessage=a.conversation?.at(-1)?.player;
  const voiceNotice=voiceQuotaExhausted()?`<p class="notice" role="status">AI voice is used up for today. Coach Dev’s reply stays on screen; your device voice can read it aloud.</p>`:'';
  return `<div class="coach-layout"><div class="stage"><div class="stage-head">${button(icon('back'),'exit',{style:'btn icon',attrs:'aria-label="Back to clubhouse"'})}<div class="session-progress" aria-label="Session progress ${a.turn} of 5">${[1,2,3,4,5].map(i=>`<i class="${i<=a.turn?'filled':''}"></i>`).join('')}</div><span class="credits">${authConfigured()?`${aiRemaining??'50'} / 50 AI today`:`${liveCredits()} replies`}</span>${button(icon(data.muted?'mute':'sound'),'mute',{style:'btn icon',attrs:`aria-label="${data.muted?'Unmute':'Mute'} coach" aria-pressed="${data.muted}"`})}</div>
@@ -189,10 +190,11 @@ async function submit(text){
  if(/\b(tennis|tape.ball)\b/i.test(text))ball='tennis';
  if(/\b(leather|season.ball|red.ball)\b/i.test(text))ball='leather';
  const id=data.active.id,requestId=model.cryptoId(),key=chooseLesson(text,profile(),data.active.mode,data.active.key,ball);
- const priorKeys=data.active.usedKeys|| (data.active.turn?[data.active.key]:[]),previousReply=data.active.replyText||data.active.aiText||'';
- const conversation=Array.isArray(data.active.conversation)?data.active.conversation.slice(-4):[];
+ const priorKeys=data.active.usedKeys|| (data.active.turn?[data.active.key]:data.history[0]?.usedKeys||[]),previousReply=data.active.replyText||data.active.aiText||'';
+ const conversation=Array.isArray(data.active.conversation)&&data.active.conversation.length?data.active.conversation.slice(-4):Array.isArray(data.history[0]?.conversation)?data.history[0].conversation.slice(-2):[];
+ const previousFocus=data.active.turn?data.active.key:data.history[0]?.key||data.active.key;
  let aiText='',speechText='';
- if(aiEnabled){try{const response=await fetch('/api/coach',{method:'POST',headers:await apiHeaders(),body:JSON.stringify({message:text,profile:profile(),mode:data.active.mode,previousFocus:data.active.key,previousReply,conversation})});if(response.ok){const result=await response.json();aiText=result.text||'';speechText=result.speechText||'';if(Number.isInteger(result.remainingToday))aiRemaining=result.remainingToday;}else {if(response.status===429){aiRemaining=0;status('Daily AI limit reached. Try again tomorrow.');render();}else if(response.status===401)status('Sign in again to continue.');else status('AI coach unavailable. Please try again.');if(authConfigured()){stopped=false;phase('idle');return;}}}catch{status('AI coach unavailable. Please try again.');if(authConfigured()){stopped=false;phase('idle');return;}}}
+ if(aiEnabled){try{const response=await fetch('/api/coach',{method:'POST',headers:await apiHeaders(),body:JSON.stringify({message:text,profile:profile(),mode:data.active.mode,previousFocus,previousReply,conversation})});if(response.ok){const result=await response.json();aiText=result.text||'';speechText=result.speechText||'';if(Number.isInteger(result.remainingToday))aiRemaining=result.remainingToday;}else {if(response.status===429){aiRemaining=0;status('Daily AI limit reached. Try again tomorrow.');render();}else if(response.status===401)status('Sign in again to continue.');else status('AI coach unavailable. Please try again.');if(authConfigured()){stopped=false;phase('idle');return;}}}catch{status('AI coach unavailable. Please try again.');if(authConfigured()){stopped=false;phase('idle');return;}}}
  if(aiText.trim().toLowerCase()===previousReply.trim().toLowerCase())aiText='';
  setTimeout(()=>{
    stopped=false;
