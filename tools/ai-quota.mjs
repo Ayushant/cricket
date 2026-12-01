@@ -3,6 +3,18 @@ const key=()=>process.env.SUPABASE_PUBLISHABLE_KEY||'';
 export const authEnabled=()=>!!(base()&&key());
 export const authRequired=()=>!!process.env.VERCEL||process.env.REQUIRE_AUTH==='true';
 
+export async function googleAuthEnabled(){
+ if(!authEnabled()||process.env.GOOGLE_AUTH_ENABLED==='false')return false;
+ try{
+  const response=await fetch(base()+'/auth/v1/settings',{
+   headers:{apikey:key()},signal:AbortSignal.timeout(3000)
+  });
+  if(!response.ok)return false;
+  const settings=await response.json();
+  return settings.external?.google===true;
+ }catch{return false;}
+}
+
 function bearer(req){
  const match=/^Bearer ([A-Za-z0-9._-]+)$/.exec(String(req.headers.authorization||''));
  return match?.[1]||'';

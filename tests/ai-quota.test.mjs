@@ -55,3 +55,24 @@ test('provider voice rate limits do not exhaust the player voice allowance',asyn
  assert.ok(calls.some(url=>url.includes('generativelanguage.googleapis.com')));
  assert.ok(calls.every(url=>!url.includes('/rpc/cricbuddy_consume_ai_quota')));
 });
+
+test('Google sign-in is advertised only when the Supabase provider is enabled',async t=>{
+ const names=['SUPABASE_URL','SUPABASE_PUBLISHABLE_KEY','GOOGLE_AUTH_ENABLED'];
+ const saved=Object.fromEntries(names.map(name=>[name,process.env[name]])),oldFetch=globalThis.fetch;
+ t.after(()=>{globalThis.fetch=oldFetch;for(const name of names){if(saved[name]===undefined)delete process.env[name];else process.env[name]=saved[name];}});
+ Object.assign(process.env,{SUPABASE_URL:'https://test.supabase.co',SUPABASE_PUBLISHABLE_KEY:'public-test'});
+ delete process.env.GOOGLE_AUTH_ENABLED;
+ let enabled=false;
+ globalThis.fetch=async url=>{
+  assert.equal(String(url),'https://test.supabase.co/auth/v1/settings');
+  return new Response(JSON.stringify({external:{google:enabled}}));
+ };
+ for(const expected of [false,true]){
+  enabled=expected;
+  const res=response();await handleApi({method:'GET'},res,new URL('http://localhost/api/config'));
+  assert.equal(JSON.parse(res.payload).googleAuthEnabled,expected);
+ }
+ globalThis.fetch=async()=>{throw Error('offline');};
+ const res=response();await handleApi({method:'GET'},res,new URL('http://localhost/api/config'));
+ assert.equal(JSON.parse(res.payload).googleAuthEnabled,false);
+});

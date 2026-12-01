@@ -29,7 +29,7 @@ export async function refreshProfile(){
  return signedIn();
 }
 export async function signInGoogle(){
- if(!client||!google)return;
+ if(!client||!google)throw Error('Google sign-in is not available');
  const {error}=await client.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname}});
  if(error)throw error;
 }

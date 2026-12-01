@@ -1,6 +1,6 @@
 import {COACH_SYSTEM_PROMPT} from './coach-prompt.mjs';
 import {COACH_VOICE,coachVoiceStyle} from './coach-voice.mjs';
-import {authEnabled,authRequired,checkQuota,consumeQuota,quotaStatus} from './ai-quota.mjs';
+import {authEnabled,authRequired,googleAuthEnabled,checkQuota,consumeQuota,quotaStatus} from './ai-quota.mjs';
 import {openRouterEnabled,openRouterCoach,openRouterTranscribe,openRouterSpeak} from './openrouter.mjs';
 
 const openaiKey=()=>process.env.OPENAI_API_KEY;
@@ -79,7 +79,7 @@ async function geminiSpeak(text,language){
 export async function handleApi(req,res,url){
  if(url.pathname==='/api/config'&&req.method==='GET'){
   const available=!authRequired()||authEnabled();
-  json(res,200,{aiEnabled:available&&!!(openRouterEnabled()||geminiKey()||openaiKey()),voiceEnabled:available&&!!(openRouterEnabled()||geminiKey()),authEnabled:authEnabled(),googleAuthEnabled:process.env.GOOGLE_AUTH_ENABLED==='true',supabaseUrl:authEnabled()?process.env.SUPABASE_URL:undefined,supabasePublishableKey:authEnabled()?process.env.SUPABASE_PUBLISHABLE_KEY:undefined});return true;
+  json(res,200,{aiEnabled:available&&!!(openRouterEnabled()||geminiKey()||openaiKey()),voiceEnabled:available&&!!(openRouterEnabled()||geminiKey()),authEnabled:authEnabled(),googleAuthEnabled:await googleAuthEnabled(),supabaseUrl:authEnabled()?process.env.SUPABASE_URL:undefined,supabasePublishableKey:authEnabled()?process.env.SUPABASE_PUBLISHABLE_KEY:undefined});return true;
  }
  if(url.pathname==='/api/quota'){
   if(req.method!=='GET'){json(res,405,{error:'GET required'});return true;}

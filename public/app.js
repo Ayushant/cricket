@@ -105,7 +105,7 @@ function takeaway(key){const l=lessons[key];return l?.[loc()]?.match(/^[^.!?]+[.
 function shareText(n){return `CricBuddy Match Note\n${profile().name} · Form ${n.form}/99\n${titleOf(n.key)}\nTakeaway: ${takeaway(n.key)}\nNext drill: ${n.drill?titleOf(n.drill):'Pick one skill before your next session.'}`;}
 function modal(){
  if(!dialog)return '';
- if(dialog.type==='signin')return `<dialog open class="card modal" aria-modal="true" aria-labelledby="dialog-title"><div class="modal-head"><span class="eyebrow">PLAYER SIGN IN</span>${button(icon('close'),'dismiss',{style:'btn icon',attrs:'aria-label="Close sign in"'})}</div><h2 id="dialog-title">Get your AI coach.</h2><p>Enter your email and we’ll send you a sign-in link.</p><form id="signin-form"><label class="name-label">Email<input name="email" type="email" autocomplete="email" required placeholder="you@example.com"></label><button type="submit" class="btn primary">Email me a sign-in link</button></form>${googleEnabled()?button('Continue with Google','google',{style:'btn secondary'}):''}</dialog>`;
+ if(dialog.type==='signin')return `<dialog open class="card modal" aria-modal="true" aria-labelledby="dialog-title"><div class="modal-head"><span class="eyebrow">PLAYER SIGN IN</span>${button(icon('close'),'dismiss',{style:'btn icon',attrs:'aria-label="Close sign in"'})}</div><h2 id="dialog-title">Get your AI coach.</h2><p>Choose how you want to sign in.</p>${googleEnabled()?button('Continue with Google','google',{style:'btn primary'}):''}<form id="signin-form"><label class="name-label">Email<input name="email" type="email" autocomplete="email" required placeholder="you@example.com"></label><button type="submit" class="btn primary">Email me a sign-in link</button></form></dialog>`;
  if(dialog.type==='checkout'){
   const p=packs.find(b=>b.id===dialog.id);
   return `<dialog open class="card modal" aria-modal="true" aria-labelledby="dialog-title"><div class="modal-head"><span class="eyebrow">UPI SANDBOX</span>${button(icon('close'),'dismiss',{style:'btn icon',attrs:'aria-label="Close checkout"'})}</div><h2 id="dialog-title">${p.name}</h2><p>₹${p.price} · ${p.credits} replies · ${p.days} days</p><p class="notice">This only unlocks local demo credits. No QR code, UPI app, or money transfer is involved.</p>${button('Confirm simulated payment','pay',{value:p.id,style:'btn primary',end:'arrow'})}</dialog>`;
@@ -265,7 +265,10 @@ function cardPNG(n){
 document.addEventListener('click',async e=>{
  const b=e.target.closest('[data-act]');if(!b||b.disabled)return;const a=b.dataset.act,v=b.dataset.value;
  if(a==='signin')openDialog({type:'signin'});
- if(a==='google')signInGoogle();
+ if(a==='google'){
+  b.disabled=true;
+  try{await signInGoogle();}catch{b.disabled=false;status('Google sign-in could not start. Please try again or use an email link.');}
+ }
  if(a==='signout'){await signOut();aiRemaining=null;aiVoiceRemaining=null;voiceResetAt=null;render();}
  if(a==='nav'){if(v==='coach')resume();else nav(v);}
  if(a==='enter'){patch({entered:true});nav(data.trial?'home':data.profile?'trial':'setup');}
