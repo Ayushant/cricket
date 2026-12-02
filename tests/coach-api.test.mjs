@@ -137,3 +137,24 @@ test('action cards keep three short steps outside the spoken reply',()=>{
  assert.deepEqual(reply.actionCard,actionCard);
  assert.equal(coachReply(JSON.stringify({displayText,actionCard:{...actionCard,steps:['Only one']}}),'hi').actionCard,undefined);
 });
+
+
+test('a bowling follow-up retains its yorker guide without blocking a new batting topic',async t=>{
+ const oldKey=process.env.OPENROUTER_API_KEY,oldFetch=globalThis.fetch;
+ t.after(()=>{globalThis.fetch=oldFetch;if(oldKey===undefined)delete process.env.OPENROUTER_API_KEY;else process.env.OPENROUTER_API_KEY=oldKey;});
+ process.env.OPENROUTER_API_KEY='test-server-secret';
+ const contexts=[];
+ globalThis.fetch=async(_url,options)=>{
+  contexts.push(JSON.parse(JSON.parse(options.body).messages[1].content));
+  return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({displayText:'Ayushant, chaar sahi gend achha result hai. Ab wahi pace rakhkar nishaan ko dekho aur chhe gend daalo. Baaki gend nishaan se kitna pehle gir rahi hain?'})}}]}));
+ };
+ for(const message of ['Zyada gend nishaan se pehle gir rahi hai.','Mera bat full ball par late aa raha hai.']){
+  const input={message,conversation:[{player:'Yorker short padti hai',coach:'Chhe gend daalo. Kitni sahi padi?'}]};
+  const req={method:'POST',headers:{},async *[Symbol.asyncIterator](){yield Buffer.from(JSON.stringify(input));}};
+  const res={writeHead(status){this.status=status;},end(){}};
+  await handleApi(req,res,new URL('http://localhost/api/coach'));
+  assert.equal(res.status,200);
+ }
+ assert.match(contexts[0].coachingGuide,/Do not guess their release timing/);
+ assert.match(contexts[1].coachingGuide,/late bat contact/);
+});

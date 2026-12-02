@@ -56,8 +56,12 @@ function repeatedCoachReply(reply,context){
  const overlap=(a,b,min)=>{const first=words(a),second=words(b),shared=[...first].filter(word=>second.has(word)).length;return first.size>=min&&second.size>=min&&shared>=min&&shared/Math.min(first.size,second.size)>=0.7;};
  return earlier.some(text=>normalize(text)===normalize(reply.text)||overlap(question(reply.text),question(text),2)||overlap(cue(reply.text),cue(text),4));
 }
-function coachingGuide(message){
- const value=message.toLowerCase();
+function coachingGuide(message,conversation=[]){
+ let value=message.toLowerCase();
+ const continuingBowling=/\b(nishaan|target|short|pace|speed|length|yorker)\b/.test(value);
+ const changingTopic=/\b(bat|batting|drive|catch|fielding|fitness|diet|food|wicketkeeping)\b/.test(value);
+ if(!value.includes('yorker')&&continuingBowling&&!changingTopic&&conversation.some(turn=>/\byorker\b/i.test(turn.player)))value='yorker '+value;
+ if(value.includes('yorker')&&/nishaan.*pehle|before.*target/.test(value))value='short '+value;
  if(/\byorker\b/.test(value)&&/\b(short|chhoti|choti|peeche)\b/.test(value))return 'The player says a yorker lands short. Acknowledge any target already tried. Mark the intended landing area near the batter’s toes at the batting crease with flat chalk, not another object. Keep run-up and pace stable for six balls and count short, on-target, and full-toss landings. When control is good slowly but lost at full pace, practise at a comfortable intermediate pace first and increase tempo gradually after repeatable target hits. Do not guess their release timing, diagnose wrist faults or prescribe a new bowling action.';
  if(/\b(yorker|bowling)\b/.test(value)&&/\b(speed|fast|pace|tez)\b/.test(value))return 'Address both pace and yorker accuracy. Start with a repeatable run-up rhythm, then six balls at a flat target near the batter’s toes. Count target hits. Increase tempo gradually only after line and length stay controlled; do not tell them to force the arm or change the action.';
  if(/\b(bat|batting)\b/.test(value)&&/\b(late|timing|full)\b/.test(value))return 'For late bat contact on a full ball, suggest six gentle underarm feeds from a partner. Prepare the bat early, play with a short straight swing, and note whether contact happens near the front pad under the head. Do not assert a backlift or footwork fault from text alone.';
@@ -111,7 +115,7 @@ export async function handleApi(req,res,url){
    const p=input.profile||{};
    const conversation=(Array.isArray(input.conversation)?input.conversation:[]).slice(-4).map(turn=>({player:String(turn?.player||'').slice(0,250),coach:String(turn?.coach||'').slice(0,600)})).filter(turn=>turn.player&&turn.coach);
    const statedBall=/\b(leather|season[ -]?ball|red[ -]?ball)\b/i.test(message)?'leather':/\b(tennis|soft[ -]?ball|tape[ -]?ball)\b/i.test(message)?'tennis':null;
-   const context={message,language:p.lang==='hi'?'hi':'en',age:['kid','youth','adult'].includes(p.age)?p.age:'adult',skill:['beginner','intermediate','advanced'].includes(p.skill)?p.skill:'beginner',ball:statedBall||(['tennis','leather','both'].includes(p.ball)?p.ball:'both'),mode:['fix','plan','match'].includes(input.mode)?input.mode:'fix',previousFocus:String(input.previousFocus||'').slice(0,60),previousReply:String(input.previousReply||'').slice(0,600),conversation,firstName:String(p.name||p.full_name||'').trim().split(/\s+/)[0].slice(0,24),gender:['male','female','other'].includes(p.gender)?p.gender:'other',activeDrill:String(input.activeDrill||'').slice(0,200),turnsCount:conversation.length+1,coachingGuide:coachingGuide(message)};
+   const context={message,language:p.lang==='hi'?'hi':'en',age:['kid','youth','adult'].includes(p.age)?p.age:'adult',skill:['beginner','intermediate','advanced'].includes(p.skill)?p.skill:'beginner',ball:statedBall||(['tennis','leather','both'].includes(p.ball)?p.ball:'both'),mode:['fix','plan','match'].includes(input.mode)?input.mode:'fix',previousFocus:String(input.previousFocus||'').slice(0,60),previousReply:String(input.previousReply||'').slice(0,600),conversation,firstName:String(p.name||p.full_name||'').trim().split(/\s+/)[0].slice(0,24),gender:['male','female','other'].includes(p.gender)?p.gender:'other',activeDrill:String(input.activeDrill||'').slice(0,200),turnsCount:conversation.length+1,coachingGuide:coachingGuide(message,conversation)};
    const previousQuestions=[context.previousReply,...conversation.map(turn=>turn.coach)].filter(Boolean).map(text=>text.match(/[^.!?]*\?\s*$/)?.[0]?.trim()).filter(Boolean);
    context.askedQuestions=[...new Set(previousQuestions)];
    const safety=safetyReply(context);
