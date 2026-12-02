@@ -2,7 +2,7 @@
 
 ## Implementation
 
-- Server-only credentials: `INWORLD_API_KEY?.trim()` and `INWORLD_VOICE_ID?.trim()` (default `Manoj`). The API key is used unchanged after `Basic ` and is never sent to the browser or logged.
+- Server-only credentials: `INWORLD_API_KEY?.trim()` and `INWORLD_VOICE_ID?.trim()` (default `Aarav`). The API key is used unchanged after `Basic ` and is never sent to the browser or logged.
 - Fixed model `inworld-tts-2`, cloned voice, MP3, speaking rate 1, `STABLE` delivery and explicit `hi-IN` or `en-IN`, using snake_case fields. Flash was replaced because the provider documents that it ignores delivery stability and steering controls.
 - Upstream `POST https://api.inworld.ai/tts/v1/voice:stream`. Each complete NDJSON message is parsed and its Base64 audio decoded independently. Handles split lines, multiple messages per read, final messages without a newline, metadata-only messages and errors after HTTP 200.
 - Existing authentication and daily speech allowances protect the endpoint. Quota is consumed after the first valid audio chunk, before delivering audio. Failed synthesis does not switch voices.
@@ -37,3 +37,5 @@ The active cloned voice was subsequently changed to `comfy-poppy-7588__ayuu` at 
 The active voice was changed to `Manoj` at the user’s request, retaining the stable delivery and Hindi pronunciation configuration.
 
 Manoj Hindi speech also maps standalone `bat` to `बैट` to prevent the reported “butt” pronunciation. Related words such as `batting` are left intact, and displayed text remains Roman Hinglish. Voice version: `stable-hi-manoj-v2`.
+
+The active voice was changed to `Aarav` at the user’s request, retaining stable delivery and the arm/chhe/bat pronunciation cues.
