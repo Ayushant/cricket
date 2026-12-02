@@ -106,9 +106,7 @@ export async function handleApi(req,res,url){
    if(authEnabled())await checkQuota(req,'speak');
    const language=input.language==='hi'?'hi':'en';
    let audio,voiceProvider;
-   if(language==='hi'&&geminiKey()){
-    audio=await geminiSpeak(text,language);voiceProvider='gemini';
-   }else if(openRouterEnabled()){
+   if(openRouterEnabled()){
     audio=await openRouterSpeak(text,language);voiceProvider='openrouter';
    }else {audio=await geminiSpeak(text,language);voiceProvider='gemini';}
    if(authEnabled())await consumeQuota(req,'speak');

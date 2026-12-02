@@ -31,3 +31,12 @@ Every Hindi request receives the same lightweight Indian Hindi/Hinglish delivery
 Three consecutive requests using the final configuration returned valid WAV audio. A critical automated listening check identified the same speaker, heard “arm” as “aarm”, and found no heavy/robotic tone or mispronounced words in those samples. It noted slight background noise in the second sample. This does not guarantee perfect pronunciation for every possible reply or replace the player's own listening feedback.
 
 All 44 tests and the production build passed. Regression coverage checks the fixed Hindi route when both credentials are present, unchanged spoken text, consistent pronunciation instructions, WAV content type, and no voice substitution after a provider failure.
+
+
+## OpenRouter-only Hindi routing correction
+
+Hindi speech now prioritizes the configured OpenRouter key, including when a direct Gemini key is also present. The requested speech model remains `google/gemini-3.8-flash-tts`, voice `Puck`, WAV output and identical pronunciation instructions. A failed OpenRouter call does not switch to the direct Google API or a different voice.
+
+Live testing of the prior direct-Google deployment played four of five consecutive question replies; the fifth hit Google's ten-request daily free-tier cap. This is why direct Google is no longer preferred.
+
+OpenRouter's key metadata confirmed a funded account (approximately $4.34 account balance and $2.34 remaining on the key cap at the time of checking). Nevertheless, minimal Gemini speech requests returned HTTP 402 with `reason=weight_exceeds_budget` and `limit_source=openrouter_credits`, including a three-word prompt, PCM/WAV outputs, and a provider-native output cap. This is a provider request-budget rejection, not an exhausted Google quota or proof of a zero balance. The error cause is retained in server diagnostics. No five-question success is claimed while OpenRouter rejects speech generation.

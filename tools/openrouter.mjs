@@ -8,7 +8,10 @@ async function request(path,payload,timeout){
  const response=await fetch(`https://openrouter.ai/api/v1/${path}`,{method:'POST',headers:{Authorization:`Bearer ${process.env.OPENROUTER_API_KEY}`,'Content-Type':'application/json','X-Title':'CricBuddy'},body:JSON.stringify(payload),signal:AbortSignal.timeout(timeout)});
  if(!response.ok){
   const status=response.status;
-  throw Object.assign(Error(status===429?'AI provider is busy. Please try again shortly.':status===402?'AI provider needs more credits for this voice request.':`OpenRouter service returned ${status}`),{status:[402,429].includes(status)?503:502,providerStatus:status});
+  const detail=await response.json().catch(()=>({}));
+  const reason=detail.error?.metadata?.reason,limitSource=detail.error?.metadata?.limit_source;
+  const budgetError=status===402&&reason==='weight_exceeds_budget';
+  throw Object.assign(Error(status===429?'AI provider is busy. Please try again shortly.':budgetError?'OpenRouter rejected the request estimate: weight_exceeds_budget ('+String(limitSource||'unknown')+').':status===402?'AI provider needs more credits for this voice request.':`OpenRouter service returned ${status}`),{status:[402,429].includes(status)?503:502,providerStatus:status,providerReason:reason,limitSource});
  }
  return response;
 }

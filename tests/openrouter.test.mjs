@@ -77,3 +77,10 @@ test('consecutive Hindi replies use one model, voice and pronunciation direction
  assert.ok(requests.every(r=>r.instructions===requests[0].instructions&&r.provider.allow_fallbacks===false));
  assert.match(requests[0].instructions,/arm is pronounced aarm/);
 });
+
+
+test('OpenRouter request-budget errors retain their cause without claiming the key is empty',async t=>{
+ const oldFetch=globalThis.fetch;t.after(()=>{globalThis.fetch=oldFetch;});
+ globalThis.fetch=async()=>new Response(JSON.stringify({error:{metadata:{reason:'weight_exceeds_budget',limit_source:'openrouter_credits'}}}),{status:402});
+ await assert.rejects(openRouterSpeak('Chhe gend daalo.','hi'),error=>error.status===503&&error.providerStatus===402&&error.providerReason==='weight_exceeds_budget'&&error.limitSource==='openrouter_credits'&&/request estimate/.test(error.message));
+});

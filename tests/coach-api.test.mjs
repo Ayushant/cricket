@@ -160,28 +160,28 @@ test('a bowling follow-up retains its yorker guide without blocking a new battin
 });
 
 
-test('Hindi speech always uses the fixed Gemini speaker even when OpenRouter is configured',async t=>{
+test('Hindi speech uses Gemini Puck through OpenRouter when both keys are configured',async t=>{
  const names=['GEMINI_API_KEY','OPENROUTER_API_KEY','GEMINI_TTS_VOICE','GEMINI_TTS_MODEL'];
  const saved=Object.fromEntries(names.map(name=>[name,process.env[name]])),oldFetch=globalThis.fetch;
  t.after(()=>{globalThis.fetch=oldFetch;for(const name of names){if(saved[name]===undefined)delete process.env[name];else process.env[name]=saved[name];}});
  Object.assign(process.env,{GEMINI_API_KEY:'test',OPENROUTER_API_KEY:'test',GEMINI_TTS_VOICE:'Charon',GEMINI_TTS_MODEL:'other-model'});
  const wav=Buffer.alloc(120);wav.write('RIFF');wav.write('WAVE',8);
  const calls=[];
- globalThis.fetch=async(url,options)=>{calls.push({url:String(url),body:JSON.parse(options.body)});return new Response(JSON.stringify({steps:[{content:[{type:'audio',data:wav.toString('base64')}]}]}));};
+ globalThis.fetch=async(url,options)=>{calls.push({url:String(url),body:JSON.parse(options.body)});return new Response(wav);};
  for(const text of ['Arm ki speed ek jaisi rakho.','Chhe gend daalo.','Bat ka chehra seedha rakho.']){
   const req={method:'POST',headers:{},async *[Symbol.asyncIterator](){yield Buffer.from(JSON.stringify({text,language:'hi'}));}};
   const res={writeHead(status,headers){this.status=status;this.headers=headers;},end(payload){this.payload=payload;}};
   await handleApi(req,res,new URL('http://localhost/api/speak'));
   assert.equal(res.status,200);assert.equal(res.headers['Content-Type'],'audio/wav');assert.deepEqual(res.payload,wav);
-  assert.equal(calls.at(-1).body.input[0].content[0].text,text);
+  assert.equal(calls.at(-1).body.input,text);
  }
  assert.equal(calls.length,3);
- assert.ok(calls.every(c=>c.url==='https://generativelanguage.googleapis.com/v1beta/interactions'&&c.body.model==='gemini-3.8-flash-tts'&&c.body.generation_config.speech_config[0].voice==='Puck'));
- assert.ok(calls.every(c=>c.body.input[0].content[0].annotations[0].style===calls[0].body.input[0].content[0].annotations[0].style));
- assert.match(calls[0].body.input[0].content[0].annotations[0].style,/arm is pronounced aarm/);
+ assert.ok(calls.every(c=>c.url==='https://openrouter.ai/api/v1/audio/speech'&&c.body.model==='google/gemini-3.8-flash-tts'&&c.body.voice==='Puck'));
+ assert.ok(calls.every(c=>c.body.instructions===calls[0].body.instructions));
+ assert.match(calls[0].body.instructions,/arm is pronounced aarm/);
 });
 
-test('Hindi speech failure never changes to an OpenRouter or lower-tier voice',async t=>{
+test('OpenRouter Hindi speech failure never changes to a direct Google or lower-tier voice',async t=>{
  const names=['GEMINI_API_KEY','OPENROUTER_API_KEY'];
  const saved=Object.fromEntries(names.map(name=>[name,process.env[name]])),oldFetch=globalThis.fetch;
  t.after(()=>{globalThis.fetch=oldFetch;for(const name of names){if(saved[name]===undefined)delete process.env[name];else process.env[name]=saved[name];}});
@@ -190,5 +190,5 @@ test('Hindi speech failure never changes to an OpenRouter or lower-tier voice',a
  const req={method:'POST',headers:{},async *[Symbol.asyncIterator](){yield Buffer.from(JSON.stringify({text:'Chhe gend daalo.',language:'hi'}));}};
  const res={writeHead(status){this.status=status;},end(){}};
  await handleApi(req,res,new URL('http://localhost/api/speak'));
- assert.equal(res.status,503);assert.deepEqual(calls,['https://generativelanguage.googleapis.com/v1beta/interactions']);
+ assert.equal(res.status,503);assert.deepEqual(calls,['https://openrouter.ai/api/v1/audio/speech']);
 });
