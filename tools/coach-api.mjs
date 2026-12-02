@@ -1,3 +1,7 @@
+import {Readable} from 'node:stream';
+import {pipeline} from 'node:stream/promises';
+import {inworldEnabled} from './inworld.mjs';
+import {createTtsResponse} from './tts-route.mjs';
 import {COACH_SYSTEM_PROMPT} from './coach-prompt.mjs';
 import {COACH_VOICE,coachVoiceStyle,HINDI_SPEECH_MODEL,validateSpeechAudio} from './coach-voice.mjs';
 import {authEnabled,authRequired,googleAuthEnabled,checkQuota,consumeQuota,quotaStatus} from './ai-quota.mjs';
@@ -87,19 +91,26 @@ export async function geminiSpeak(text,language){
 export async function handleApi(req,res,url){
  if(url.pathname==='/api/config'&&req.method==='GET'){
   const available=!authRequired()||authEnabled();
-  json(res,200,{aiEnabled:available&&!!(openRouterEnabled()||geminiKey()||openaiKey()),voiceEnabled:available&&!!(openRouterEnabled()||geminiKey()),authEnabled:authEnabled(),googleAuthEnabled:await googleAuthEnabled(),supabaseUrl:authEnabled()?process.env.SUPABASE_URL:undefined,supabasePublishableKey:authEnabled()?process.env.SUPABASE_PUBLISHABLE_KEY:undefined});return true;
+  json(res,200,{aiEnabled:available&&!!(openRouterEnabled()||geminiKey()||openaiKey()),voiceEnabled:available&&!!(inworldEnabled()||openRouterEnabled()||geminiKey()),authEnabled:authEnabled(),googleAuthEnabled:await googleAuthEnabled(),supabaseUrl:authEnabled()?process.env.SUPABASE_URL:undefined,supabasePublishableKey:authEnabled()?process.env.SUPABASE_PUBLISHABLE_KEY:undefined});return true;
  }
  if(url.pathname==='/api/quota'){
   if(req.method!=='GET'){json(res,405,{error:'GET required'});return true;}
   try{json(res,200,await quotaStatus(req));}catch(err){json(res,err.status||503,{error:err.message});}return true;
  }
- if(!['/api/coach','/api/transcribe','/api/speak'].includes(url.pathname))return false;
+ if(!['/api/coach','/api/transcribe','/api/speak','/api/tts'].includes(url.pathname))return false;
  if(req.method!=='POST'){json(res,405,{error:'POST required'});return true;}
  if(authRequired()&&!authEnabled()){json(res,503,{error:'Sign-in service is not configured.'});return true;}
- if(!(openRouterEnabled()||geminiKey()||openaiKey())){json(res,503,{error:'AI is not configured on this server.'});return true;}
+ if(!(openRouterEnabled()||geminiKey()||openaiKey()||inworldEnabled()&&['/api/speak','/api/tts'].includes(url.pathname))){json(res,503,{error:'AI is not configured on this server.'});return true;}
  try{
   const input=await body(req);
-  if(url.pathname==='/api/speak'){
+  if(url.pathname==='/api/speak'||url.pathname==='/api/tts'){
+   if(inworldEnabled()){
+    const controller=new AbortController();
+    const closed=()=>{if(!res.writableFinished)controller.abort();};res.on('close',closed);
+    try{const response=await createTtsResponse(req,input,controller.signal);res.writeHead(response.status,Object.fromEntries(response.headers));await pipeline(Readable.fromWeb(response.body),res);}
+    finally{res.off('close',closed);}
+    return true;
+   }
    if(!(openRouterEnabled()||geminiKey())){json(res,503,{error:'AI voice is not configured.'});return true;}
    const text=String(input.text||'').trim().slice(0,600);
    if(!text){json(res,400,{error:'Text is required.'});return true;}
@@ -161,5 +172,5 @@ export async function handleApi(req,res,url){
   if(!transcript)throw Object.assign(Error('No speech heard. Please try again.'),{status:503});
   if(authEnabled())await consumeQuota(req,'transcribe');
   json(res,200,{text:transcript});return true;
- }catch(err){console.error('[coach-api]',url.pathname,err.message);const status=err.status|| (err.message==='Request too large'?413:502);json(res,status,{error:err.providerStatus?'AI service unavailable. Please try again.':[401,429,503,413].includes(status)?err.message:'AI request failed. Please try again.',...(status===429?{remainingToday:0,dailyLimit:err.limit,resetAt:err.resetAt}:{})});return true;}
+ }catch(err){if(res.headersSent){res.destroy?.();return true;}console.error('[coach-api]',url.pathname,err.message);const status=err.status|| (err.message==='Request too large'?413:502);json(res,status,{error:err.providerStatus?'AI service unavailable. Please try again.':[401,429,503,413].includes(status)?err.message:'AI request failed. Please try again.',...(status===429?{remainingToday:0,dailyLimit:err.limit,resetAt:err.resetAt}:{})});return true;}
 }

@@ -9,7 +9,7 @@ test('voice quota failure shows one inline notice and stops repeated speech requ
  let speechRequests=0,deviceSpeech=0;
  const fetchMock=async url=>{
   if(url==='/api/config')return new Response(JSON.stringify({aiEnabled:false,voiceEnabled:true,authEnabled:false}));
-  if(url==='/api/speak'){speechRequests++;return new Response(JSON.stringify({resetAt:new Date(Date.now()+86400000).toISOString()}),{status:429});}
+  if(url==='/api/tts'){speechRequests++;return new Response(JSON.stringify({resetAt:new Date(Date.now()+86400000).toISOString()}),{status:429});}
   throw Error(`Unexpected request: ${url}`);
  };
  for(const [key,value] of Object.entries({

@@ -3,6 +3,7 @@ import * as model from './state.js';
 import {initAuth,configured as serverAuthConfigured,googleEnabled,signedIn as serverSignedIn,refreshProfile,email as playerEmail,displayName as playerDisplayName,signInGoogle,requestMagicLink,signOut,apiHeaders} from './auth.js';
 import {shortPlayerId} from './auth.js';
 import {recordingPayload} from './audio-capture.js';
+import {receiveSpeech} from './streaming-voice.js';
 import {premiumWelcome} from './premium-welcome.js';
 import {CoachIllustration,cricketEmblem,googleMark} from './welcome-illustration.js';
 const $=(q)=>document.querySelector(q);
@@ -20,6 +21,7 @@ let guestMode=false,guestReturnData=null;
 const authConfigured=()=>!guestMode&&serverAuthConfigured();
 const signedIn=()=>!guestMode&&serverSignedIn();
 const speechCache=new Map();
+let voiceRequest=null,streamCleanup=null;
 const configReady=fetch('/api/config',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Coach configuration unavailable');return r.json()}).then(async c=>{
  aiEnabled=!!c?.aiEnabled;voiceEnabled=!!c?.voiceEnabled;
  await initAuth(c);if(!guestMode&&signedIn()&&await refreshProfile()&&!guestMode){
@@ -240,7 +242,7 @@ function render(focus=false){
 function openDialog(val){origin=document.activeElement?.dataset.act;dialog=val;render()}
 function dismiss(){dialog=null;render();if(origin)document.querySelector(`button[data-act="${origin}"]`)?.focus();}
 function phase(next){audioState=next;const stage=$('.pt-stage');if(stage)stage.dataset.phase=next;premiumTutorSync(next);const el=$('#phase');if(el){el.dataset.phase=next;el.lastElementChild.textContent={idle:'Ready',speaking:'Speaking',listening:'Listening',thinking:'Thinking'}[next]}}
-function stopVoice(){voiceToken++;if(audio){audio.pause();audio=null;}if(audioSource){try{audioSource.stop()}catch{}audioSource=null;}window.speechSynthesis?.cancel();phase('idle')}
+function stopVoice(){voiceToken++;voiceRequest?.abort();voiceRequest=null;streamCleanup?.();streamCleanup=null;if(audio){audio.pause();audio=null;}if(audioSource){try{audioSource.stop()}catch{}audioSource=null;}window.speechSynthesis?.cancel();phase('idle')}
 function unlockAudio(){
  const AudioContext=window.AudioContext||window.webkitAudioContext;
  if(!AudioContext)return;
@@ -267,7 +269,17 @@ async function voice(key,manual=false,sample=false){
  if(!guestMode&&speech&&voiceEnabled&&(!authConfigured()||signedIn())&&(speechCache.has(cacheKey)||!voiceQuotaExhausted())){
   try{
    let url=speechCache.get(cacheKey);
-   if(!url){phase('thinking');const response=await fetch('/api/speak',{method:'POST',headers:await apiHeaders(),body:JSON.stringify({text:speech,language:loc()})});if(!response.ok){if(response.status===429){const limit=await response.json().catch(()=>({}));aiVoiceRemaining=0;voiceResetAt=limit.resetAt||new Date(Math.ceil(Date.now()/86400000)*86400000).toISOString();render();}throw Object.assign(Error(`voice service ${response.status}`),{status:response.status});}url=URL.createObjectURL(await response.blob());speechCache.set(cacheKey,url);if(Number.isInteger(aiVoiceRemaining))aiVoiceRemaining=Math.max(0,aiVoiceRemaining-1);if(speechCache.size>8){const oldest=speechCache.keys().next().value;URL.revokeObjectURL(speechCache.get(oldest));speechCache.delete(oldest);}}
+   if(!url){
+    phase('thinking');voiceRequest=new AbortController();
+    const response=await fetch('/api/tts',{method:'POST',headers:await apiHeaders(),body:JSON.stringify({text:speech,language:loc()}),signal:voiceRequest.signal});
+    if(!response.ok){if(response.status===429){const limit=await response.json().catch(()=>({}));aiVoiceRemaining=0;voiceResetAt=limit.resetAt||new Date(Math.ceil(Date.now()/86400000)*86400000).toISOString();render();}throw Object.assign(Error(`voice service ${response.status}`),{status:response.status});}
+    const received=await receiveSpeech(response,{signal:voiceRequest.signal,onAudio:(clip,cleanup)=>{audio=clip;streamCleanup=cleanup;},onPlaying:()=>{if(mine===voiceToken){voiceProblem='';$('#voice-problem')?.remove?.();phase('speaking');}},onEnded:()=>{if(mine===voiceToken)phase('idle');}});
+    if(mine!==voiceToken)return;
+    url=URL.createObjectURL(received.blob);speechCache.set(cacheKey,url);
+    if(Number.isInteger(aiVoiceRemaining))aiVoiceRemaining=Math.max(0,aiVoiceRemaining-1);
+    if(speechCache.size>8){const oldest=speechCache.keys().next().value;URL.revokeObjectURL(speechCache.get(oldest));speechCache.delete(oldest);}
+    if(received.played)return;
+   }
    if(mine!==voiceToken)return;
    voiceProblem='';$('#voice-problem')?.remove?.();
    if(audioContext?.state==='running'){

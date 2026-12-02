@@ -60,7 +60,7 @@ test('Complete interactive journey through real app event handlers (DOM harness)
 test('Local entry point, scripts, manifest and voice ranges are available via HTTP',async(t)=>{
  const reservation=createServer(); await new Promise(ok=>reservation.listen(0,'127.0.0.1',ok));
  const port=reservation.address().port;await new Promise(ok=>reservation.close(ok));
- const child=spawn(process.execPath,['tools/serve.mjs'],{env:{...process.env,OPENAI_API_KEY:'',GEMINI_API_KEY:'',OPENROUTER_API_KEY:'',PORT:String(port),HOST:'127.0.0.1'}});
+ const child=spawn(process.execPath,['tools/serve.mjs'],{env:{...process.env,OPENAI_API_KEY:'',GEMINI_API_KEY:'',OPENROUTER_API_KEY:'',INWORLD_API_KEY:'',PORT:String(port),HOST:'127.0.0.1'}});
  t.after(()=>child.kill());
  await new Promise((ok,no)=>{child.stdout.once('data',ok);child.once('exit',()=>no(Error('server quit')));});
  const base='http://127.0.0.1:'+port;
