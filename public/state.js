@@ -27,9 +27,19 @@ export function day(date=new Date()){
  return [date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');
 }
 export function dayAgo(date,num){const copy=new Date(date);copy.setDate(copy.getDate()-num);return day(copy);}
+// Retain recent verified completion dates. Old saves only support the last known streak.
+function drillDays(s){
+ if(Array.isArray(s.drillDays))return s.drillDays;
+ if(!s.lastDone||!/^\d{4}-\d{2}-\d{2}$/.test(s.lastDone))return [];
+ const last=new Date(s.lastDone+'T12:00:00');if(!Number.isFinite(last.getTime()))return [];
+ return Array.from({length:Math.min(7,Math.max(1,Number(s.streak)||0))},(_,i)=>dayAgo(last,i));
+}
+export function weeklyDrills(s,date=new Date()){
+ const first=dayAgo(date,6),last=day(date);return new Set(drillDays(s).filter(d=>d>=first&&d<=last)).size;
+}
 export function complete(s,date=new Date()){
  if(!s.drill||s.lastDone===day(date))return null;
- return {...s,form:Math.min(99,s.form+2),streak:s.lastDone===dayAgo(date,1)?s.streak+1:1,lastDone:day(date)};
+ return {...s,form:Math.min(99,s.form+2),streak:s.lastDone===dayAgo(date,1)?s.streak+1:1,lastDone:day(date),drillDays:[...new Set([...drillDays(s),day(date)])].filter(d=>d>=dayAgo(date,30)&&d<=day(date))};
 }
 export const currentStreak=(s,date=new Date())=>[day(date),dayAgo(date,1)].includes(s.lastDone)?s.streak:0;
 export const rusty=(s,date=new Date())=>Boolean(s.lastDone)&&s.lastDone<dayAgo(date,2);

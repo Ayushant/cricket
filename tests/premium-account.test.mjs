@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+const src=readFileSync(new URL('../public/app.js',import.meta.url),'utf8');
+const region=src.slice(src.indexOf('const premiumAccountArt='),src.indexOf('function takeaway(',src.indexOf('const premiumAccountArt=')));
+const run=(opts={},expression='account()')=>runInNewContext(region+'\n'+expression,{profile:()=>({name:'Rohan <test>',ball:'tennis',skill:'intermediate'}),data:{form:72,streak:5,lastDone:'2026-12-01',history:[],packs:[{id:'trial',at:Date.now()}],expires:Date.now()+86400000},model:{currentStreak:()=>5,dayAgo:()=> '2026-11-26',day:()=> '2026-12-02',weeklyDrills:()=>3,label:(g,v)=>v},packs:[{id:'trial',name:'Academy trial'},{id:'week',name:'Weekend Match Booster',price:49,credits:120,days:7},{id:'nets',name:'15-Day Nets Pass',price:99,credits:300,days:15}],safe:x=>String(x).replace(/</g,'&lt;').replace(/>/g,'&gt;'),authConfigured:()=>false,signedIn:()=>false,liveCredits:()=>34,profileEdit:false,form:()=>'<form id="profile-form"></form>',fmt:()=> 'Today',icon:()=>'',button:(label,act,o={})=>`<button data-act="${act}" data-value="${o.value||''}">${label}</button>`,...opts});
+test('player card renders actual stats and escaped name',()=>{const h=run();assert.match(h,/Rohan &lt;test&gt;/);assert.match(h,/OVR 72/);assert.match(h,/5 Day Streak/);assert.match(h,/<strong>34<\/strong>/);assert.match(h,/<strong>3<\/strong>/);assert.match(h,/Academy trial/);assert.doesNotMatch(h,/data-act="buy"/);});
+test('wallet uses original demo pack ids and prices',()=>{const h=run({},'premiumAccountWallet=true;account()');assert.match(h,/Demo checkout/);assert.match(h,/data-act="buy" data-value="week">₹49/);assert.match(h,/data-act="buy" data-value="nets">₹99/);});
+test('registered allowance does not claim paid access and offers signout',()=>{const h=run({authConfigured:()=>true,signedIn:()=>true},'premiumAccountWallet=true;account()');assert.match(h,/Daily coaching/);assert.match(h,/data-act="signout"/);assert.doesNotMatch(h,/data-act="buy"/);});
+test('guest can exit and never opens payment flow',()=>{const h=run({guestMode:true},'premiumAccountWallet=true;account()');assert.match(h,/Guest access/);assert.match(h,/data-act="guest-exit"/);assert.doesNotMatch(h,/data-act="buy"|data-act="reset"|data-act="signout"|Transactions &amp; wallet|Transactions & wallet/);});
+test('preferences retain existing profile form',()=>{assert.match(run({profileEdit:true}),/id="profile-form"/);});

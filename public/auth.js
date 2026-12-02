@@ -8,6 +8,7 @@ export function configured(){return !!client;}
 export function googleEnabled(){return google;}
 export function signedIn(){return !!user;}
 export function email(){return user?.email||'';}
+export function displayName(){const name=user?.user_metadata?.full_name||user?.user_metadata?.name;return typeof name==='string'?name.trim().slice(0,24):'';}
 
 export async function initAuth(config){
  if(!config?.authEnabled)return false;
@@ -42,6 +43,7 @@ export async function signOut(){
  if(client)await client.auth.signOut();
  user=null;
 }
+export function shortPlayerId(){return typeof user?.id==='string'?user.id.slice(0,8).toUpperCase():'';}
 export async function apiHeaders(){
  const token=await accessToken();
  return token?{'Content-Type':'application/json',Authorization:'Bearer '+token}:{'Content-Type':'application/json'};

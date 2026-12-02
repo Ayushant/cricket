@@ -67,3 +67,13 @@ test('All 34 playable asset files are present and all focus replies end in a que
   if(l.steps)assert.equal(l[language==='en'?'steps':'hiSteps'].length,3);
  }
 });
+
+test('weekly drill stats retain legacy streaks and record distinct completion days',()=>{
+ const today=new Date(2026,11,2,12);
+ const legacy={...s.fresh(),drill:{key:'bowler'},lastDone:'2026-12-01',streak:3};
+ assert.equal(s.weeklyDrills(legacy,today),3);
+ const done=s.complete(legacy,today);
+ assert.equal(s.weeklyDrills(done,today),4);
+ assert.equal(s.complete(done,today),null);
+ assert.equal(s.weeklyDrills({...done,drillDays:['2026-11-01','2026-12-02','2026-12-02','2026-12-03']},today),1);
+});

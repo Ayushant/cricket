@@ -26,12 +26,14 @@ test('Complete interactive journey through real app event handlers (DOM harness)
  const profile={name:'Aarav',age:'youth',gender:'other',ball:'both',skill:'intermediate',lang:'hi'};
  const saved=()=>JSON.parse(storage.get('cricbuddy.v1'));
  await import('../public/app.js?harness');
- assert.match(html,/Better/);await click('sample');assert.match(clips.at(-1),/en-opening/);
- await click('enter');assert.match(html,/Make it your game/);submit('profile-form',{...profile,name:' '});assert.match(html,/Make it your game/);
- submit('profile-form',profile);assert.match(html,/You’re on the team/);
- await click('buy','trial');assert.match(html,/UPI SANDBOX/);await click('dismiss');assert.doesNotMatch(html,/UPI SANDBOX/);
- await click('buy','trial');await click('pay','trial');assert.match(html,/Ready, Aarav/);assert.equal(saved().credits,40);
- await click('install');assert.match(html,/Add to Home Screen/);await click('dismiss');await click('hide-install');assert.doesNotMatch(html,/Keep the coach one tap away/);
+ assert.match(html,/Your cricket coach/);assert.match(html,/Always in your corner/);assert.match(html,/Continue with Google/);assert.match(html,/Play as Guest/);
+ await click('guest');assert.match(html,/Guest preview/);assert.equal(storage.has('cricbuddy.v1'),false);
+ submit('profile-form',profile);assert.match(html,/Guest preview/);assert.equal(storage.has('cricbuddy.v1'),false);
+ await click('start','fix');assert.match(clips.at(-1),/hi-opening/);await click('exit');await click('guest-exit');assert.match(html,/Your cricket coach/);assert.equal(storage.has('cricbuddy.v1'),false);
+ storage.set('cricbuddy.v1',JSON.stringify({v:1,entered:true,profile:null}));await import('../public/app.js?legacy-demo');assert.match(html,/Create your profile/i);assert.match(html,/Live Player Card Preview/);assert.match(html,/Unlock 3-day trial/i);submit('profile-form',{...profile,name:' '});assert.match(html,/Create your profile/i);assert.doesNotMatch(html,/UPI SANDBOX/);
+ submit('profile-form',{...profile,age:'youth-teen'});assert.match(html,/UPI SANDBOX/);assert.equal(saved().profile.age,'youth');assert.equal(saved().profile.ageBand,'youth-teen');await click('dismiss');assert.doesNotMatch(html,/UPI SANDBOX/);
+ submit('profile-form',{...profile,age:'youth-teen'});assert.match(html,/UPI SANDBOX/);await click('pay','trial');assert.match(html,/Aur Aarav!/);assert.match(html,/Recent sessions/);assert.match(html,/Talk to Coach/);assert.match(html,/cb-coach-tab/);assert.equal(saved().credits,40);
+ await click('install');assert.match(html,/Add to Home Screen/);await click('dismiss');await click('hide-install');assert.doesNotMatch(html,/data-act="install"/);
  await click('start','fix');assert.match(clips.at(-1),/hi-opening/);assert.equal(saved().credits,40);
  await click('mute');assert.equal(saved().muted,true);await click('replay');assert.equal(saved().muted,false);
  await click('record');const spoken=[{transcript:'I lose balance while batting'}];spoken.isFinal=true;dict.at(-1).onresult({results:[spoken]});assert.equal(field.value,'I lose balance while batting');
@@ -49,11 +51,11 @@ test('Complete interactive journey through real app event handlers (DOM harness)
  await click('dismiss');await click('drill-done');assert.equal(saved().form,70);
  await click('note',saved().history[0].id);assert.match(html,/Next drill:/);await click('dismiss');
  await click('nav','account');await click('edit');submit('profile-form',{lang:'en',ball:'leather',skill:'advanced'});assert.equal(saved().profile.lang,'en');
- await click('buy','week');await click('pay','week');assert.equal(saved().credits,158);
- await import('../public/app.js?reload');assert.match(html,/Ready, Aarav/);
+ await click('pa-wallet','open');await click('buy','week');await click('pay','week');assert.equal(saved().credits,158);
+ await import('../public/app.js?reload');assert.match(html,/Hey Aarav!/);
  await click('nav','coach');assert.match(html,/Pick up where you left off/);
  await click('nav','account');await click('reset');await click('dismiss');assert.equal(saved().credits,158);
- await click('reset');await click('reset-confirm');assert.equal(saved().profile,null);assert.match(html,/Better/);
+ await click('reset');await click('reset-confirm');assert.equal(saved().profile,null);assert.match(html,/Your cricket coach/);
 });
 test('Local entry point, scripts, manifest and voice ranges are available via HTTP',async(t)=>{
  const reservation=createServer(); await new Promise(ok=>reservation.listen(0,'127.0.0.1',ok));

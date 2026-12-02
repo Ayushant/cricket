@@ -1,5 +1,5 @@
-const CACHE='cricbuddy-public-v10';
-const ASSETS=['./','./index.html','./style.css','./main.js','./audio-capture.js','./coach.svg','./stadium.svg','./icon.svg','./icon-192.png','./icon-512.png','./icon-maskable.png','./manifest.webmanifest'];
+const CACHE='cricbuddy-public-v13';
+const ASSETS=['./','./index.html','./style.css','./main.js','./audio-capture.js','./welcome-illustration.js','./coach.svg','./stadium.svg','./icon.svg','./icon-192.png','./icon-512.png','./icon-maskable.png','./manifest.webmanifest'];
 const VOICE=['opening','returning','plan','match','tennis','leather','bowler','full','short','specify','pressure','fitness','field','gear','injury','redirect','clarify'].flatMap(key=>['en','hi'].map(l=>`./voice/${l}-${key}.mp3`));
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll([...ASSETS,...VOICE])).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('cricbuddy-public-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
