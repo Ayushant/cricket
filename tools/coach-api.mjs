@@ -1,5 +1,5 @@
 import {COACH_SYSTEM_PROMPT} from './coach-prompt.mjs';
-import {COACH_VOICE,coachVoiceStyle} from './coach-voice.mjs';
+import {COACH_VOICE,coachVoiceStyle,HINDI_SPEECH_MODEL,validateSpeechAudio} from './coach-voice.mjs';
 import {authEnabled,authRequired,googleAuthEnabled,checkQuota,consumeQuota,quotaStatus} from './ai-quota.mjs';
 import {openRouterEnabled,openRouterCoach,openRouterTranscribe,openRouterSpeak} from './openrouter.mjs';
 
@@ -72,13 +72,17 @@ async function geminiTranscribe(encoded,mime){
  const result=await gemini('interactions',{model:model.startsWith('models/')?model:`models/${model}`,input:[{type:'audio',data:encoded,mime_type:mime.split(';')[0]==='audio/mp4'?'audio/m4a':mime.split(';')[0]}]});
  return interactionText(result);
 }
-async function geminiSpeak(text,language){
- const payload={model:process.env.GEMINI_TTS_MODEL||'gemini-3.8-flash-tts',input:[{type:'user_input',content:[{type:'text',text,annotations:[{type:'speech_metadata',style:coachVoiceStyle(language)}]}]}],response_format:{type:'audio'},generation_config:{speech_config:[{voice:process.env.GEMINI_TTS_VOICE||COACH_VOICE}]}};
- let result;
- try{result=await gemini('interactions',payload);}catch(err){if(err.providerStatus!==429||process.env.GEMINI_TTS_MODEL)throw err;result=await gemini('interactions',{...payload,model:'gemini-3.8-flash-lite-tts'});}
+export async function geminiSpeak(text,language){
+ const model=language==='hi'?HINDI_SPEECH_MODEL:(process.env.GEMINI_TTS_MODEL||HINDI_SPEECH_MODEL);
+ const voice=language==='hi'?COACH_VOICE:(process.env.GEMINI_TTS_VOICE||COACH_VOICE);
+ const payload={model,input:[{type:'user_input',content:[{type:'text',text,annotations:[{type:'speech_metadata',style:coachVoiceStyle(language)}]}]}],response_format:{type:'audio'},generation_config:{speech_config:[{voice}]}};
+ // Keep the same model and speaker on every turn, including after rate limits.
+ const result=await gemini('interactions',payload);
  const audio=result.steps?.flatMap(step=>step.content||[]).filter(part=>part.type==='audio'&&part.data).at(-1);
  if(!audio)throw Error('Gemini returned no audio');
- return Buffer.from(audio.data,'base64');
+ const bytes=validateSpeechAudio(Buffer.from(audio.data,'base64'),'wav');
+ console.info('[coach-voice]',JSON.stringify({provider:'gemini',model,voice,language,bytes:bytes.length}));
+ return bytes;
 }
 export async function handleApi(req,res,url){
  if(url.pathname==='/api/config'&&req.method==='GET'){
@@ -102,11 +106,13 @@ export async function handleApi(req,res,url){
    if(authEnabled())await checkQuota(req,'speak');
    const language=input.language==='hi'?'hi':'en';
    let audio,voiceProvider;
-   if(openRouterEnabled()){
+   if(language==='hi'&&geminiKey()){
+    audio=await geminiSpeak(text,language);voiceProvider='gemini';
+   }else if(openRouterEnabled()){
     audio=await openRouterSpeak(text,language);voiceProvider='openrouter';
    }else {audio=await geminiSpeak(text,language);voiceProvider='gemini';}
    if(authEnabled())await consumeQuota(req,'speak');
-   res.writeHead(200,{'Content-Type':voiceProvider==='openrouter'?'audio/mpeg':'audio/wav','Content-Length':audio.length,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Voice-Provider':voiceProvider});res.end(audio);return true;
+   res.writeHead(200,{'Content-Type':voiceProvider==='openrouter'&&language!=='hi'?'audio/mpeg':'audio/wav','Content-Length':audio.length,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Voice-Provider':voiceProvider});res.end(audio);return true;
   }
   if(url.pathname==='/api/coach'){
    const message=String(input.message||'').trim().slice(0,500);

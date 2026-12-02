@@ -1,7 +1,7 @@
 import {COACH_SYSTEM_PROMPT} from './coach-prompt.mjs';
-import {openRouterVoice,coachVoiceStyle} from './coach-voice.mjs';
+import {openRouterVoice,coachVoiceStyle,HINDI_SPEECH_MODEL,validateSpeechAudio} from './coach-voice.mjs';
 
-export const OPENROUTER_MODELS=Object.freeze({coach:'openai/gpt-4.1',transcribe:'google/gemini-3.5-transcribe',speak:'microsoft/mai-voice-2.1',hindiSpeak:'elevenlabs/eleven-v3-conversational'});
+export const OPENROUTER_MODELS=Object.freeze({coach:'openai/gpt-4.1',transcribe:'google/gemini-3.5-transcribe',speak:'microsoft/mai-voice-2.1',hindiSpeak:`google/${HINDI_SPEECH_MODEL}`});
 export const openRouterEnabled=()=>!!process.env.OPENROUTER_API_KEY;
 
 async function request(path,payload,timeout){
@@ -78,15 +78,15 @@ export async function openRouterSpeak(text,language){
  const hindi = language === 'hi';
  const input = text;
  const delivery = hindi
-  ? {speed:1,provider:{options:{elevenlabs:{language_code:'hi',seed:42,voice_settings:{stability:0.5,similarity_boost:0.75}}}}}
+  ? {instructions:coachVoiceStyle(language),provider:{only:['google-ai-studio'],allow_fallbacks:false}}
   : {speed:1.1, instructions:coachVoiceStyle(language)};
  const response = await request('audio/speech', {
-  model:hindi ? OPENROUTER_MODELS.hindiSpeak : OPENROUTER_MODELS.speak, input, voice:openRouterVoice(language), response_format:'mp3', ...delivery
+  model:hindi ? OPENROUTER_MODELS.hindiSpeak : OPENROUTER_MODELS.speak, input, voice:openRouterVoice(language), response_format:hindi?'wav':'mp3', ...delivery
  }, 45000);
  const length=Number(response.headers.get('content-length')||0);
  if(length>2_000_000)throw Error('Voice response too large');
  const audio=Buffer.from(await response.arrayBuffer());
- if(audio.length<100||audio.length>2_000_000||!(audio.toString('ascii',0,3)==='ID3'||audio[0]===0xff&&(audio[1]&0xe0)===0xe0))throw Error('Invalid voice response');
+ validateSpeechAudio(audio,hindi?'wav':'mp3');
  console.info('[coach-voice]',JSON.stringify({provider:'openrouter',model:hindi?OPENROUTER_MODELS.hindiSpeak:OPENROUTER_MODELS.speak,voice:openRouterVoice(language),language:hindi?'hi':'en',bytes:audio.length}));
  return audio;
 }
