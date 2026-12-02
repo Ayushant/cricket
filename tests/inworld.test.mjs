@@ -8,7 +8,7 @@ function setup(t){
  const names=['INWORLD_API_KEY','INWORLD_VOICE_ID','SUPABASE_URL','SUPABASE_PUBLISHABLE_KEY','VERCEL','REQUIRE_AUTH'];
  const old=Object.fromEntries(names.map(k=>[k,process.env[k]])),fetch=globalThis.fetch;
  t.after(()=>{globalThis.fetch=fetch;for(const k of names){if(old[k]===undefined)delete process.env[k];else process.env[k]=old[k];}});
- for(const k of names)delete process.env[k];process.env.INWORLD_API_KEY=' encoded-server-key ';process.env.INWORLD_VOICE_ID=' comfy-poppy-7588__ak ';
+ for(const k of names)delete process.env[k];process.env.INWORLD_API_KEY=' encoded-server-key ';process.env.INWORLD_VOICE_ID=' comfy-poppy-7588__ayuu ';
 }
 test('Inworld uses the exact fixed snake_case streaming payload and unchanged Basic credential',async t=>{
  setup(t);const calls=[];
@@ -18,7 +18,7 @@ test('Inworld uses the exact fixed snake_case streaming payload and unchanged Ba
  }
  assert.equal(calls.length,2);
  assert.ok(calls.every(c=>c.url==='https://api.inworld.ai/tts/v1/voice:stream'&&c.options.headers.Authorization==='Basic encoded-server-key'));
- assert.deepEqual(calls[0].body,{text:inworldSpokenText('Arm ki speed rakho.','hi'),voice_id:'comfy-poppy-7588__ak',model_id:'inworld-tts-2',audio_config:{audio_encoding:'MP3',speaking_rate:1},delivery_mode:'STABLE',language:'hi-IN',enhance_generation:true});
+ assert.deepEqual(calls[0].body,{text:inworldSpokenText('Arm ki speed rakho.','hi'),voice_id:'comfy-poppy-7588__ayuu',model_id:'inworld-tts-2',audio_config:{audio_encoding:'MP3',speaking_rate:1},delivery_mode:'STABLE',language:'hi-IN',enhance_generation:true});
  assert.equal(calls[1].body.voice_id,calls[0].body.voice_id);
  assert.ok(calls.every(c=>c.body.model_id==='inworld-tts-2'&&c.body.delivery_mode==='STABLE'&&c.body.language==='hi-IN'&&c.body.enhance_generation===true));
 });
@@ -59,7 +59,7 @@ test('the deployed Node TTS endpoint streams MP3 and prioritizes Inworld over ot
  globalThis.fetch=async(url,options)=>{if(String(url).startsWith('http://127.0.0.1:'))return realFetch(url,options);calls.push(String(url));return new Response(message(mp3)+'\n');};
  const server=createServer((req,res)=>handleApi(req,res,new URL(req.url,'http://localhost')));await new Promise(ok=>server.listen(0,'127.0.0.1',ok));t.after(()=>server.close());
  const response=await fetch(`http://127.0.0.1:${server.address().port}/api/tts`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:'Arm ki speed ek jaisi rakho.'})});
- assert.equal(response.status,200);assert.equal(response.headers.get('x-voice-id'),'comfy-poppy-7588__ak');assert.deepEqual(Buffer.from(await response.arrayBuffer()),mp3);
+ assert.equal(response.status,200);assert.equal(response.headers.get('x-voice-id'),'comfy-poppy-7588__ayuu');assert.deepEqual(Buffer.from(await response.arrayBuffer()),mp3);
  assert.deepEqual(calls,['https://api.inworld.ai/tts/v1/voice:stream']);
 });
 

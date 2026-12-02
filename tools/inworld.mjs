@@ -1,8 +1,8 @@
 export const INWORLD_MODEL='inworld-tts-2';
 export const INWORLD_DELIVERY='STABLE';
-export const INWORLD_VOICE_VERSION='stable-hi-v1';
+export const INWORLD_VOICE_VERSION='stable-hi-ayuu-v1';
 export const inworldEnabled=()=>!!process.env.INWORLD_API_KEY?.trim();
-export const inworldVoice=()=>process.env.INWORLD_VOICE_ID?.trim()||'comfy-poppy-7588__ak';
+export const inworldVoice=()=>process.env.INWORLD_VOICE_ID?.trim()||'comfy-poppy-7588__ayuu';
 export const sanitizeSpokenText=text=>String(text||'').replace(/<[^>]*>/g,'').replace(/[\u0000-\u001f\u007f\u200b-\u200f\ufeff]/g,' ').replace(/[*_`#]/g,'').replace(/\s+/g,' ').trim().slice(0,600);
 
 // Inworld returns NDJSON, not raw MP3: decode each audio message separately.
