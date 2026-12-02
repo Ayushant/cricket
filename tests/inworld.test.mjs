@@ -64,10 +64,10 @@ test('the deployed Node TTS endpoint streams MP3 and prioritizes Inworld over ot
 });
 
 
-test('Hindi speech disambiguates arm and chhe without changing other words or underarm',()=>{
- const text=inworldSpokenText('Arm smooth rakho. Chhe gend underarm daalo. Bat seedha rakho.','hi');
- assert.match(text,/आर्म smooth rakho\. छह gend underarm daalo\. Bat seedha rakho\./);
- assert.doesNotMatch(text,/\barm\b|\bchhe\b/i);
+test('Hindi speech disambiguates arm, chhe and bat without changing related words',()=>{
+ const text=inworldSpokenText('Arm smooth rakho. Chhe gend underarm daalo. Bat seedha rakho. Batting aur battery.','hi');
+ assert.match(text,/आर्म smooth rakho\. छह gend underarm daalo\. बैट seedha rakho\. Batting aur battery\./);
+ assert.doesNotMatch(text,/\barm\b|\bchhe\b|\bbat\b/i);
  assert.match(inworldSpokenText('Arm stays relaxed.','en'),/Arm stays relaxed/);
  assert.equal(inworldSpokenText('[shout] Arm ko zor mat do.','hi').split('[').length,2);
 });

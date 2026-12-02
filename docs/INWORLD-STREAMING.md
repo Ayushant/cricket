@@ -35,3 +35,5 @@ A critical automated listening check of the five stable samples identified the s
 The active cloned voice was subsequently changed to `comfy-poppy-7588__ayuu` at the user’s request, retaining `inworld-tts-2`, `STABLE`, and the Hindi pronunciation settings.
 
 The active voice was changed to `Manoj` at the user’s request, retaining the stable delivery and Hindi pronunciation configuration.
+
+Manoj Hindi speech also maps standalone `bat` to `बैट` to prevent the reported “butt” pronunciation. Related words such as `batting` are left intact, and displayed text remains Roman Hinglish. Voice version: `stable-hi-manoj-v2`.

@@ -1,6 +1,6 @@
 export const INWORLD_MODEL='inworld-tts-2';
 export const INWORLD_DELIVERY='STABLE';
-export const INWORLD_VOICE_VERSION='stable-hi-manoj-v1';
+export const INWORLD_VOICE_VERSION='stable-hi-manoj-v2';
 export const inworldEnabled=()=>!!process.env.INWORLD_API_KEY?.trim();
 export const inworldVoice=()=>process.env.INWORLD_VOICE_ID?.trim()||'Manoj';
 export const sanitizeSpokenText=text=>String(text||'').replace(/<[^>]*>/g,'').replace(/[\u0000-\u001f\u007f\u200b-\u200f\ufeff]/g,' ').replace(/[*_`#]/g,'').replace(/\s+/g,' ').trim().slice(0,600);
@@ -8,9 +8,9 @@ export const sanitizeSpokenText=text=>String(text||'').replace(/<[^>]*>/g,'').re
 // Inworld returns NDJSON, not raw MP3: decode each audio message separately.
 export function inworldSpokenText(text,language='en'){
  // Fixed direction is interpreted by TTS-2, never displayed or spoken as content.
- // Hindi spellings disambiguate these two Roman words without rewriting the answer.
+ // Hindi spellings disambiguate ambiguous Roman cricket words without rewriting the answer.
  const clean=sanitizeSpokenText(text).replace(/\[[^\]]*\]/g,'').trim();
- const words=language==='hi'?clean.replace(/\barm\b/gi,'आर्म').replace(/\bchhe\b/gi,'छह'):clean;
+ const words=language==='hi'?clean.replace(/\barm\b/gi,'आर्म').replace(/\bchhe\b/gi,'छह').replace(/\bbat\b/gi,'बैट'):clean;
  const direction=language==='hi'?'speak in clear conversational indian hindi with a warm relaxed light tone and steady pitch and pace':'speak in clear conversational indian english with a warm relaxed light tone and steady pitch and pace';
  return `[${direction}] ${words}`;
 }
