@@ -42,3 +42,36 @@ test('Devanagari transcription is normalized to readable Roman Hinglish',async t
  assert.equal(result.text,'Meri yorker short pad rahi hai.');
  assert.equal(calls,2);
 });
+
+test('an oversized reply is shortened independently while preserving its action card',async t=>{
+ const oldFetch=globalThis.fetch;
+ t.after(()=>{globalThis.fetch=oldFetch;});
+ const requests=[];
+ const original='Ayushant, '+Array(45).fill('steady').join(' ')+'. Where did it land?';
+ const shortened='Ayushant, one good yorker gives us a starting point. Keep a comfortable pace and aim at the same flat target for six deliveries. How many land near it this time?';
+ const actionCard={title:'Yorker control',steps:['Use a flat target','Keep the same pace','Count six landing spots']};
+ globalThis.fetch=async(_url,options)=>{
+  requests.push(JSON.parse(options.body));
+  const answer=requests.length===1?{displayText:original,actionCard}:{displayText:shortened};
+  return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify(answer)}}]}));
+ };
+ const answer=JSON.parse((await openRouterCoach({message:'My yorker is short',conversation:[{player:'Earlier context',coach:'Old reply'}]})).text);
+ assert.equal(requests.length,2);
+ assert.equal(answer.displayText,shortened);
+ assert.deepEqual(answer.actionCard,actionCard);
+ assert.doesNotMatch(requests[1].messages[1].content,/Earlier context/);
+ assert.ok(answer.displayText.split(/\s+/).length<=40);
+});
+
+test('consecutive Hindi replies use one model, voice, language and generation seed',async t=>{
+ const oldFetch=globalThis.fetch;
+ t.after(()=>{globalThis.fetch=oldFetch;});
+ const requests=[];
+ const mp3=Buffer.alloc(120);mp3[0]=0xff;mp3[1]=0xf3;
+ globalThis.fetch=async(_url,options)=>{requests.push(JSON.parse(options.body));return new Response(mp3);};
+ await openRouterSpeak('Chhe gend nishaan par daalo.','hi');
+ await openRouterSpeak('Ab pace thoda badhao.','hi');
+ assert.deepEqual(requests.map(r=>r.input),['Chhe gend nishaan par daalo.','Ab pace thoda badhao.']);
+ assert.ok(requests.every(r=>r.model===OPENROUTER_MODELS.hindiSpeak&&r.voice==='liam'));
+ assert.ok(requests.every(r=>r.provider.options.elevenlabs.seed===42&&r.provider.options.elevenlabs.language_code==='hi'));
+});
