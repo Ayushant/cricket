@@ -1,5 +1,5 @@
 import {authEnabled,authRequired,checkQuota,consumeQuota} from './ai-quota.mjs';
-import {inworldSpeech,inworldVoice,INWORLD_MODEL,sanitizeSpokenText} from './inworld.mjs';
+import {inworldSpeech,inworldVoice,INWORLD_MODEL,INWORLD_DELIVERY,INWORLD_VOICE_VERSION,sanitizeSpokenText} from './inworld.mjs';
 
 // Shared by the deployed Vercel Node endpoint and the Next.js route adapter.
 export async function createTtsResponse(req,input,signal){
@@ -13,7 +13,7 @@ export async function createTtsResponse(req,input,signal){
   const text=sanitizeSpokenText(input.text);
   if(!text)throw Object.assign(Error('Text is required.'),{status:400});
   if(authEnabled())await checkQuota(req,'speak');
-  iterator=inworldSpeech(text,{signal:controller.signal});
+  iterator=inworldSpeech(text,{signal:controller.signal,language:input.language==='hi'?'hi':'en'});
   const first=await iterator.next();
   if(authEnabled())await consumeQuota(req,'speak');
   let bytes=first.value.length;
@@ -21,12 +21,12 @@ export async function createTtsResponse(req,input,signal){
   const stream=new ReadableStream({
    start(output){output.enqueue(first.value);},
    async pull(output){
-    try{const next=await iterator.next();if(next.done){clean();console.info('[coach-voice]',JSON.stringify({provider:'inworld',model:INWORLD_MODEL,voice:inworldVoice(),bytes}));output.close();}else{bytes+=next.value.length;output.enqueue(next.value);}}
+    try{const next=await iterator.next();if(next.done){clean();console.info('[coach-voice]',JSON.stringify({provider:'inworld',model:INWORLD_MODEL,voice:inworldVoice(),delivery:INWORLD_DELIVERY,language:input.language==='hi'?'hi-IN':'en-IN',version:INWORLD_VOICE_VERSION,bytes}));output.close();}else{bytes+=next.value.length;output.enqueue(next.value);}}
     catch{clean();cancel();console.error('[coach-voice] Inworld stream interrupted');output.error(Error('Voice stream interrupted'));}
    },
    async cancel(){clean();controller.abort();await iterator.return().catch(()=>{});}
   });
-  return new Response(stream,{headers:{'Content-Type':'audio/mpeg','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Voice-Provider':'inworld','X-Voice-ID':inworldVoice(),'X-Accel-Buffering':'no'}});
+  return new Response(stream,{headers:{'Content-Type':'audio/mpeg','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Voice-Provider':'inworld','X-Voice-ID':inworldVoice(),'X-Voice-Version':INWORLD_VOICE_VERSION,'X-Accel-Buffering':'no'}});
  }catch(error){
   signal?.removeEventListener('abort',cancel);cancel();await iterator?.return().catch(()=>{});
   console.error('[coach-voice]',error.providerStatus?`Inworld HTTP ${error.providerStatus}`:error.status?`Voice request ${error.status}`:'Inworld synthesis unavailable');

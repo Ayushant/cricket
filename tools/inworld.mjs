@@ -1,15 +1,26 @@
-export const INWORLD_MODEL='inworld-tts-2-flash';
+export const INWORLD_MODEL='inworld-tts-2';
+export const INWORLD_DELIVERY='STABLE';
+export const INWORLD_VOICE_VERSION='stable-hi-v1';
 export const inworldEnabled=()=>!!process.env.INWORLD_API_KEY?.trim();
 export const inworldVoice=()=>process.env.INWORLD_VOICE_ID?.trim()||'comfy-poppy-7588__ak';
 export const sanitizeSpokenText=text=>String(text||'').replace(/<[^>]*>/g,'').replace(/[\u0000-\u001f\u007f\u200b-\u200f\ufeff]/g,' ').replace(/[*_`#]/g,'').replace(/\s+/g,' ').trim().slice(0,600);
 
 // Inworld returns NDJSON, not raw MP3: decode each audio message separately.
-export async function* inworldSpeech(text,{signal}={}){
+export function inworldSpokenText(text,language='en'){
+ // Fixed direction is interpreted by TTS-2, never displayed or spoken as content.
+ // Hindi spellings disambiguate these two Roman words without rewriting the answer.
+ const clean=sanitizeSpokenText(text).replace(/\[[^\]]*\]/g,'').trim();
+ const words=language==='hi'?clean.replace(/\barm\b/gi,'आर्म').replace(/\bchhe\b/gi,'छह'):clean;
+ const direction=language==='hi'?'speak in clear conversational indian hindi with a warm relaxed light tone and steady pitch and pace':'speak in clear conversational indian english with a warm relaxed light tone and steady pitch and pace';
+ return `[${direction}] ${words}`;
+}
+
+export async function* inworldSpeech(text,{signal,language='en'}={}){
  const apiKey=process.env.INWORLD_API_KEY?.trim();
  if(!apiKey)throw Object.assign(Error('Inworld voice is not configured'),{status:503});
  const response=await fetch('https://api.inworld.ai/tts/v1/voice:stream',{
   method:'POST',headers:{Authorization:`Basic ${apiKey}`,'Content-Type':'application/json'},
-  body:JSON.stringify({text:sanitizeSpokenText(text),voice_id:inworldVoice(),model_id:INWORLD_MODEL,audio_config:{audio_encoding:'MP3',speaking_rate:1},delivery_mode:'CREATIVE',language:'AUTO'}),
+  body:JSON.stringify({text:inworldSpokenText(text,language),voice_id:inworldVoice(),model_id:INWORLD_MODEL,audio_config:{audio_encoding:'MP3',speaking_rate:1},delivery_mode:INWORLD_DELIVERY,language:language==='hi'?'hi-IN':'en-IN',enhance_generation:true}),
   signal:signal?AbortSignal.any([signal,AbortSignal.timeout(45000)]):AbortSignal.timeout(45000)
  });
  if(!response.ok)throw Object.assign(Error(`Inworld speech returned ${response.status}`),{status:503,providerStatus:response.status});

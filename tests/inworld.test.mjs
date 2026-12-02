@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {inworldSpeech,sanitizeSpokenText} from '../tools/inworld.mjs';
+import {inworldSpeech,inworldSpokenText,sanitizeSpokenText} from '../tools/inworld.mjs';
 import {createTtsResponse} from '../tools/tts-route.mjs';
 const mp3=Buffer.from([0xff,0xfb,...Array(120).fill(1)]);
 const message=bytes=>JSON.stringify({result:{audioContent:bytes.toString('base64')}});
@@ -14,12 +14,13 @@ test('Inworld uses the exact fixed snake_case streaming payload and unchanged Ba
  setup(t);const calls=[];
  globalThis.fetch=async(url,options)=>{calls.push({url,options,body:JSON.parse(options.body)});return new Response(message(mp3)+'\n');};
  for(const text of ['Arm ki speed rakho.','Chhe gend daalo.']){
-  const bytes=[];for await(const b of inworldSpeech(text))bytes.push(b);assert.deepEqual(Buffer.concat(bytes),mp3);
+  const bytes=[];for await(const b of inworldSpeech(text,{language:'hi'}))bytes.push(b);assert.deepEqual(Buffer.concat(bytes),mp3);
  }
  assert.equal(calls.length,2);
  assert.ok(calls.every(c=>c.url==='https://api.inworld.ai/tts/v1/voice:stream'&&c.options.headers.Authorization==='Basic encoded-server-key'));
- assert.deepEqual(calls[0].body,{text:'Arm ki speed rakho.',voice_id:'comfy-poppy-7588__ak',model_id:'inworld-tts-2-flash',audio_config:{audio_encoding:'MP3',speaking_rate:1},delivery_mode:'CREATIVE',language:'AUTO'});
+ assert.deepEqual(calls[0].body,{text:inworldSpokenText('Arm ki speed rakho.','hi'),voice_id:'comfy-poppy-7588__ak',model_id:'inworld-tts-2',audio_config:{audio_encoding:'MP3',speaking_rate:1},delivery_mode:'STABLE',language:'hi-IN',enhance_generation:true});
  assert.equal(calls[1].body.voice_id,calls[0].body.voice_id);
+ assert.ok(calls.every(c=>c.body.model_id==='inworld-tts-2'&&c.body.delivery_mode==='STABLE'&&c.body.language==='hi-IN'&&c.body.enhance_generation===true));
 });
 test('NDJSON audio survives split lines, multiple messages and final line without newline',async t=>{
  setup(t);const raw=message(mp3)+'\r\n'+JSON.stringify({result:{usage:{processedCharactersCount:12}}})+'\n'+message(Buffer.from([2,3,4]));
@@ -60,4 +61,13 @@ test('the deployed Node TTS endpoint streams MP3 and prioritizes Inworld over ot
  const response=await fetch(`http://127.0.0.1:${server.address().port}/api/tts`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:'Arm ki speed ek jaisi rakho.'})});
  assert.equal(response.status,200);assert.equal(response.headers.get('x-voice-id'),'comfy-poppy-7588__ak');assert.deepEqual(Buffer.from(await response.arrayBuffer()),mp3);
  assert.deepEqual(calls,['https://api.inworld.ai/tts/v1/voice:stream']);
+});
+
+
+test('Hindi speech disambiguates arm and chhe without changing other words or underarm',()=>{
+ const text=inworldSpokenText('Arm smooth rakho. Chhe gend underarm daalo. Bat seedha rakho.','hi');
+ assert.match(text,/आर्म smooth rakho\. छह gend underarm daalo\. Bat seedha rakho\./);
+ assert.doesNotMatch(text,/\barm\b|\bchhe\b/i);
+ assert.match(inworldSpokenText('Arm stays relaxed.','en'),/Arm stays relaxed/);
+ assert.equal(inworldSpokenText('[shout] Arm ko zor mat do.','hi').split('[').length,2);
 });
